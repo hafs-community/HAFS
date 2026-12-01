@@ -422,10 +422,12 @@ def _make_obs(comm, input_path, mapping_path, cycle_time):
     container.add('variables/windSpeedAt10MQM', wspd_qm, paths)
 
     # Add new Obs Type:
-    obstype = np.full(uob.shape[0], np.int32(236))
+    is_uas = (sID == "KUAS")
+    obstype = np.where(is_uas, 238, 236).astype(np.int32)
     container.add('variables/obstype_uwind', obstype, paths)
     container.add('variables/obstype_vwind', obstype, paths)
-    obstype = np.full(tob.shape[0], np.int32(136))
+
+    obstype = np.where(is_uas, 138, 136).astype(np.int32)
     container.add('variables/obstype_t', obstype, paths)
     container.add('variables/obstype_q', obstype, paths)
     obstype = np.full(uob.shape[0], np.int32(213))
