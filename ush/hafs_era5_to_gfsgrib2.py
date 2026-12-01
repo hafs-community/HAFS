@@ -165,23 +165,69 @@ class ERA5Files(object):
         for ds in self.datasets:
             ds.close()
 
-    def grid(self):
-        """Returns (lat, lon) 1D arrays of the first file."""
-        ds = self.datasets[0]
-        lat = ds.variables[self._find(ds, ('latitude', 'lat'), self.what)][:]
-        lon = ds.variables[self._find(ds, ('longitude', 'lon'), self.what)][:]
-        return np.asarray(lat, dtype='f8'), np.asarray(lon, dtype='f8')
+    # The files given may differ in the order of their latitudes and
+    # pressure levels (e.g., files from the CDS and from ARCO-ERA5), and may
+    # hold other times than those converted. The coordinates are therefore
+    # taken from the file that holds the data read, and the fields are
+    # returned in one order: north to south, and from the highest to the
+    # lowest pressure.
 
-    def levels(self):
-        """Returns the pressure levels in Pa of the first file."""
-        ds = self.datasets[0]
-        lname = self._find(ds, ('pressure_level', 'level', 'plev'), self.what)
-        lvar = ds.variables[lname]
-        levs = np.asarray(lvar[:], dtype='f8')
-        units = getattr(lvar, 'units', 'hPa').lower()
-        if units in ('hpa', 'millibars', 'mb', 'millibar'):
-            levs = levs * 100.
-        return levs
+    LAT_NAMES = ('latitude', 'lat')
+    LON_NAMES = ('longitude', 'lon')
+    LEV_NAMES = ('pressure_level', 'level', 'plev')
+
+    def _coords(self, ds):
+        """Returns the coordinates of a file: a dict with lat (north to
+        south), lon, lev (Pa, decreasing; None without pressure levels), and
+        the lat_order and lev_order index arrays that sort the file axes."""
+        if not hasattr(self, '_coords_cache'):
+            self._coords_cache = {}
+        key = id(ds)
+        if key in self._coords_cache:
+            return self._coords_cache[key]
+        name = ds.filepath()
+        lat = np.asarray(ds.variables[self._find(ds, self.LAT_NAMES, name)][:],
+                         dtype='f8')
+        lon = np.asarray(ds.variables[self._find(ds, self.LON_NAMES, name)][:],
+                         dtype='f8')
+        coords = dict(lon=lon, lat_order=np.argsort(-lat, kind='stable'),
+                      lev=None, lev_order=None)
+        coords['lat'] = lat[coords['lat_order']]
+        for lname in self.LEV_NAMES:
+            if lname in ds.variables:
+                lvar = ds.variables[lname]
+                levs = np.asarray(lvar[:], dtype='f8')
+                units = getattr(lvar, 'units', 'hPa').lower()
+                if units in ('hpa', 'millibars', 'mb', 'millibar'):
+                    levs = levs * 100.
+                coords['lev_order'] = np.argsort(-levs, kind='stable')
+                coords['lev'] = levs[coords['lev_order']]
+                break
+        self._coords_cache[key] = coords
+        return coords
+
+    def _reference(self, when):
+        """Coordinates of the first file holding the given valid time."""
+        try:
+            return self._coords(self.index[when][0][0])
+        except KeyError:
+            raise KeyError(f'No ERA5 {self.what} data valid at '
+                           f'{when:%Y%m%d%H}.')
+
+    def grid(self, when):
+        """Returns the (lat, lon) 1D arrays of the fields read for the given
+        valid time, with the latitudes from north to south."""
+        coords = self._reference(when)
+        return coords['lat'], coords['lon']
+
+    def levels(self, when):
+        """Returns the pressure levels in Pa of the fields read for the
+        given valid time, from the highest to the lowest pressure."""
+        coords = self._reference(when)
+        if coords['lev'] is None:
+            raise KeyError(f'{self.what}: no pressure levels found for '
+                           f'{when:%Y%m%d%H}.')
+        return coords['lev']
 
     def has(self, names, when):
         return self._locate(names, when) is not None
@@ -196,7 +242,8 @@ class ERA5Files(object):
     def read(self, names, when):
         """Reads the field with one of the given names valid at the given
         time. Returns a float64 array of dimensions ([level,] lat, lon), with
-        missing values set to NaN, or None if the field is not available."""
+        missing values set to NaN, or None if the field is not available.
+        The latitudes and levels are ordered as in grid() and levels()."""
         found = self._locate(names, when)
         if found is None:
             return None
@@ -204,18 +251,42 @@ class ERA5Files(object):
         var = ds.variables[name]
         # Index the time dimension, and take the first element of any other
         # dimension besides level/latitude/longitude (e.g., number, expver).
-        keep = ('pressure_level', 'level', 'plev',
-                'latitude', 'lat', 'longitude', 'lon')
         slices = []
+        kept = []
         for dim in var.dimensions:
             if dim == tname or (dim == 'time' and tname == 'valid_time'):
                 slices.append(itime)
-            elif dim in keep:
+            elif dim in self.LEV_NAMES + self.LAT_NAMES + self.LON_NAMES:
                 slices.append(slice(None))
+                kept.append(dim)
             else:
                 slices.append(0)
         data = var[tuple(slices)]
-        return np.ma.filled(np.ma.asarray(data, dtype='f8'), np.nan)
+        data = np.ma.filled(np.ma.asarray(data, dtype='f8'), np.nan)
+
+        # Check the coordinates of this file against those of the valid time,
+        # and put the field in the common order.
+        coords = self._coords(ds)
+        ref = self._reference(when)
+        def same(x, y):
+            return x.shape == y.shape and np.abs(x-y).max() <= 1.e-4
+        if not same(coords['lat'], ref['lat']) or \
+           not same(coords['lon'], ref['lon']):
+            raise ValueError(f'{ds.filepath()}: the grid of {name} differs '
+                             f'from the other {self.what} data valid at '
+                             f'{when:%Y%m%d%H}.')
+        for axis, dim in enumerate(kept):
+            if dim in self.LAT_NAMES:
+                data = np.take(data, coords['lat_order'], axis=axis)
+            elif dim in self.LEV_NAMES:
+                if ref['lev'] is None or \
+                   not same(coords['lev'], ref['lev']):
+                    raise ValueError(
+                        f'{ds.filepath()}: the pressure levels of {name} '
+                        f'differ from the other {self.what} data valid at '
+                        f'{when:%Y%m%d%H}.')
+                data = np.take(data, coords['lev_order'], axis=axis)
+        return data
 
 ################################################################################
 # Physics and remapping
@@ -534,12 +605,12 @@ def convert(pl, sfc, cycle, fhr, outdir, packing, force=False,
         if when not in files.index:
             raise KeyError(f'No ERA5 {kind} data valid at {when:%Y%m%d%H}.')
 
-    lat, lon = pl.grid()
-    slat, slon = sfc.grid()
+    lat, lon = pl.grid(when)
+    slat, slon = sfc.grid(when)
     if lat.shape != slat.shape or lon.shape != slon.shape or \
        np.abs(lat-slat).max() > 1.e-4 or np.abs(lon-slon).max() > 1.e-4:
         raise ValueError('The pressure-level and single-level grids differ.')
-    levels = pl.levels()
+    levels = pl.levels(when)
 
     records = isobaric_fields(pl, when, levels) + surface_fields(sfc, when)
 
