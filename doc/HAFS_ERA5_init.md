@@ -77,8 +77,12 @@ ush/hafs_era5_to_gfsgrib2.py --pl $ERA5dir/ERA5_pl_*.nc --sfc $ERA5dir/ERA5_sfc_
     --cycle 1992082100 --fhrs 0:126:3 --outdir $COMera5
 ```
 
-- `--cycle` is the HAFS cycle (several can be given); `--fhrs` is
-  `start:end:step` with the forecast length and the boundary interval.
+- `--cycle` is the HAFS cycle. Several cycles and ranges can be given, e.g.,
+  `--cycle 1992082100-1992082318` for every 6 h (change the interval with
+  `--cycle-step`). The downloaded days must cover every cycle plus its
+  forecast length.
+- `--fhrs` is `start:end:step` with the forecast length and the boundary
+  interval.
 - `--gfsver` must match `GFSVER` of the HAFS configuration. The default,
   `PROD2026`, matches the default of this branch; use `PROD2021` only if the
   configuration sets it.

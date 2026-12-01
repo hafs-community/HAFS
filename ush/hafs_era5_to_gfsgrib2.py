@@ -43,6 +43,8 @@
 # Usage:
 #   ./hafs_era5_to_gfsgrib2.py --pl ERA5_pl_*.nc --sfc ERA5_sfc_*.nc \
 #       --cycle 2005082800 --fhrs 0:126:3 --outdir /path/to/COMERA5
+#   --cycle takes one or more cycles (YYYYMMDDHH) and/or ranges of cycles
+#   (YYYYMMDDHH-YYYYMMDDHH, every --cycle-step hours, 6 by default).
 # Condition codes:
 #   == 0 : success
 #   != 0 : fatal error encounted
@@ -469,6 +471,30 @@ class Grib2Writer(object):
 
 ################################################################################
 
+def parse_cycles(specs, step):
+    """Expands cycles given as YYYYMMDDHH or as ranges YYYYMMDDHH-YYYYMMDDHH
+    (every step hours, including both ends) to a sorted list of datetimes."""
+    if step <= 0:
+        raise ValueError(f'Invalid cycle step: {step}')
+    cycles = set()
+    for spec in specs:
+        first, _, last = spec.partition('-')
+        try:
+            # strptime also accepts shorter strings, e.g., YYYYMMDD
+            if len(first) != 10 or len(last or first) != 10:
+                raise ValueError(spec)
+            start = datetime.datetime.strptime(first, '%Y%m%d%H')
+            end = datetime.datetime.strptime(last or first, '%Y%m%d%H')
+        except ValueError:
+            raise ValueError(f'Invalid cycle or range of cycles: {spec} '
+                             '(expected YYYYMMDDHH or YYYYMMDDHH-YYYYMMDDHH)')
+        if end < start:
+            raise ValueError(f'Invalid range of cycles: {spec}')
+        while start <= end:
+            cycles.add(start)
+            start += datetime.timedelta(hours=step)
+    return sorted(cycles)
+
 def parse_fhrs(text):
     """Parses forecast hours given as 'start:end:step' or 'h1,h2,...'."""
     if ':' in text:
@@ -542,7 +568,11 @@ def main(argv=None):
     parser.add_argument('--sfc', nargs='+', required=True,
                         help='ERA5 single-level NetCDF file(s)')
     parser.add_argument('--cycle', nargs='+', required=True,
-                        help='cycle(s) to generate, as YYYYMMDDHH')
+                        help='cycle(s) to generate, as YYYYMMDDHH or as a '
+                        'range YYYYMMDDHH-YYYYMMDDHH (see --cycle-step)')
+    parser.add_argument('--cycle-step', type=int, default=6,
+                        help='interval in hours between the cycles of a '
+                        'range (default: %(default)s)')
     parser.add_argument('--fhrs', default='0:126:3',
                         help='forecast hours, as start:end:step or a comma '
                         'separated list (default: %(default)s)')
@@ -570,7 +600,7 @@ def main(argv=None):
         format='%(asctime)s %(name)s %(levelname)s: %(message)s')
 
     fhrs = parse_fhrs(args.fhrs)
-    cycles = [datetime.datetime.strptime(c, '%Y%m%d%H') for c in args.cycle]
+    cycles = parse_cycles(args.cycle, args.cycle_step)
     pl = ERA5Files(args.pl, 'pressure-level')
     sfc = ERA5Files(args.sfc, 'single-level')
     try:
