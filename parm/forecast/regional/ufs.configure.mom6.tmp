@@ -27,7 +27,7 @@ MED_attributes::
   history_n = 240
   history_option = nhours
   history_ymd = -999
-  coupling_mode = hafs.mom6
+  coupling_mode = hafs
   normalization = none
   merge_type = copy
   pio_rearranger = box

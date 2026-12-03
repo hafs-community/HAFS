@@ -3,6 +3,7 @@
   chksum_debug = .false.
   dycore_only = .false.
   avg_max_length = 10800.
+  cpl_imp_mrg    = @[merge_import]
   ccpp_suite = '@[ccpp_suite_nml]'
   ignore_rst_cksum = .true.
 /
@@ -257,7 +258,6 @@
   use_oceanuv    = @[use_oceanuv]
   cplwav         = @[cplwav]
   cplwav2atm     = @[cplwav2atm]
-  cpl_imp_mrg    = @[merge_import]
   psautco        = 0.0008, 0.0005
   prautco        = 0.00015, 0.00015
   iau_delthrs    = @[iau_delthrs]
