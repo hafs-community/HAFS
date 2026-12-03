@@ -614,13 +614,8 @@ if [ ${RUN_MULTISTORM} == "YES" ] && [ "${STORMID^^}" == "00L" ]; then
   for sid in ${multistorm_sids} ; do
 
     WORKhafs_nest=${WORKhafs/00L/${sid}/}
-    RESTARTbkg=${WORKhafs_nest}/intercom/RESTART_vi
-    # # Lew.Gramer@noaa.gov 2026-07=04
-    # echo "WARNING: FORCING IAU FROM INIT: Initial position ${target_lon},${target_lat}"
-    # RESTARTbkg=${WORKhafs_nest}/intercom/RESTART_init
-    echo "WARNING: FORCING IAU FROM 00L INIT: Initial position ${target_lon},${target_lat}"
-    RESTARTbkg=${WORKhafs}/intercom/RESTART_init
-    
+    # RESTARTbkg (the IAU background on the 00L nest grid) is set below, once
+    # the nest/tile strings are known.
     RESTARTNESTtmp=${DATA}/RESTARTtmp${sid}
     
     ${NCP} ${WORKhafs_nest}/intercom/launch/tmpvit tcvitals
@@ -637,9 +632,74 @@ if [ ${RUN_MULTISTORM} == "YES" ] && [ "${STORMID^^}" == "00L" ]; then
       neststr="nest$(printf '%02d' ${tileno})"
       tilestr="tile$(printf '%d' ${tileno})"
 
-      #### Lew.Gramer@noaa.gov 2026-07-16 POST_MERGE: Check this!
-      #in_grid=${RESTARTNESTtmp}/grid_mspec.nest02_${yr}_${mn}_${dy}_${hh}.tile2.nc
-      in_grid=${RESTARTNESTtmp}/grid_mspec.${neststr}_${yr}_${mn}_${dy}_${hh}.${tilestr}.nc
+      # IAU background for this nest. The increment must be (analysis - the
+      # background the analysis was made from), and the nest must start from
+      # that same background. The storm's VI background is on its own
+      # storm-centric grid, so bring it onto the 00L nest grid the same way
+      # Step 3 brings the analysis over.
+      #   multistorm_iau_bkg=vi   : storm's VI background (default)
+      #   multistorm_iau_bkg=init : 00L RESTART_init (GFS cold-start vortex)
+      RESTARTNESTbkg=""
+      if [ ${multistorm_iau_bkg:-vi} = "vi" ] && [ ${USE_EXTERNAL_VORTEX:-NO} != "YES" ]; then
+        for bkgdir in ${WORKhafs_nest}/intercom/RESTART_vi_fgat06 \
+                      ${WORKhafs_nest}/intercom/RESTART_vi; do
+          if [ ! -s ${bkgdir}/${ymd}.${hh}0000.fv_core.res.nest02.tile2.nc ] || \
+             [ ! -s ${bkgdir}/grid_mspec.nest02_${yr}_${mn}_${dy}_${hh}.tile2.nc ]; then
+            continue
+          fi
+          # A RESTART_vi copied from the 00L init (useFakestormInit in atm_vi)
+          # only has VI applied in nest02, which is this storm's nest only
+          # when tileno=2.
+          if [ ${tileno} -gt 2 ] && \
+             [ -e ${bkgdir}/grid_mspec.nest03_${yr}_${mn}_${dy}_${hh}.tile3.nc ]; then
+            continue
+          fi
+          # Same NaN check the analysis uses to reject a bad VI background
+          NANcount=$(ncdump -v delp ${bkgdir}/${ymd}.${hh}0000.fv_core.res.nest02.tile2.nc | head -n 500000 | grep -m 1 -c NaN)
+          if [ ${NANcount:-0} -gt 0 ]; then
+            echo "WARNING: NaN found in ${bkgdir}, not using it as IAU background"
+            continue
+          fi
+          RESTARTNESTbkg=${bkgdir}
+          break
+        done
+      fi
+
+      if [ -n "${RESTARTNESTbkg}" ]; then
+        echo "INFO: IAU background for ${sid} ${neststr} from ${RESTARTNESTbkg}"
+        RESTARTbkg=${DATA}/RESTARTbkg${sid}
+        mkdir -p ${RESTARTbkg}
+        if [ ${merge_method} = vortexreplace ]; then
+          BKG_CMD_NEST="${APRUNC} ${DATOOL} vortexreplace --tcvital=${WORKhafs_nest}/intercom/launch/tmpvit --infile_date=${ymd}.${hh}0000 --vortexradius=650:700"
+        else
+          BKG_CMD_NEST="${MERGE_CMD}"
+        fi
+        for var in fv_core.res fv_tracer.res fv_srf_wnd.res; do
+          in_grid=${RESTARTNESTbkg}/grid_mspec.nest02_${yr}_${mn}_${dy}_${hh}.tile2.nc
+          out_grid=${RESTARTmrg}/grid_mspec.${neststr}_${yr}_${mn}_${dy}_${hh}.${tilestr}.nc
+          in_file=${RESTARTNESTbkg}/${ymd}.${hh}0000.${var}.nest02.tile2.nc
+          out_file=${RESTARTbkg}/${ymd}.${hh}0000.${var}.${neststr}.${tilestr}.nc
+          # Start from the 00L init for this nest, as Step 3 does for the analysis
+          ${NCP} -p ${RESTARTdst}/${ymd}.${hh}0000.${var}.${neststr}.${tilestr}.nc ${out_file}
+          if [ ! -s ${in_grid} ] || [ ! -s ${in_file} ] || \
+             [ ! -s ${out_grid} ] || [ ! -s ${out_file} ]; then
+            echo "FATAL ERROR: Missing in/out_grid or in/out_file for IAU background. Exiting..."
+            exit 1
+          fi
+          ${BKG_CMD_NEST} \
+            --in_grid=${in_grid} \
+            --out_grid=${out_grid} \
+            --in_file=${in_file} \
+            --out_file=${out_file} 2>&1 | tee ./merge_iau_bkg_${sid}_${var}.log
+          export err=$?; err_chk
+        done
+      else
+        echo "WARNING: FORCING IAU FROM 00L INIT for ${sid} ${neststr}: no usable VI background"
+        RESTARTbkg=${WORKhafs}/intercom/RESTART_init
+      fi
+
+      # bg_file and an_file below are both on the 00L nest grid
+      in_grid=${RESTARTmrg}/grid_mspec.${neststr}_${yr}_${mn}_${dy}_${hh}.${tilestr}.nc
       iau_fwd_command="${APRUNO} ${DATOOL} fftw_iau --vars=u:v:delp:DZ:T:sphum"
       if [ -s ./tcvitals ]; then
         iau_fwd_command="${iau_fwd_command} --tcvital=./tcvitals"
