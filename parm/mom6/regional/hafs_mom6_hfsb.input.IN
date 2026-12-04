@@ -11,28 +11,12 @@
 ! === module MOM_domains ===
 REENTRANT_X = False             !   [Boolean] default = True
                                 ! If true, the domain is zonally reentrant.
-!SYMMETRIC_MEMORY_ = True
-!STATIC_MEMORY_ = False
-
 NIGLOBAL = @[niglobal]          !
                                 ! The total number of thickness grid points in the x-direction in the physical
                                 ! domain. With STATIC_MEMORY_ this is set in MOM_memory.h at compile time.
 NJGLOBAL = @[njglobal]          !
                                 ! The total number of thickness grid points in the y-direction in the physical
                                 ! domain. With STATIC_MEMORY_ this is set in MOM_memory.h at compile time.
-!NIHALO = 4                      ! default = 4
-                                ! The number of halo points on each side in the x-direction.  With
-                                ! STATIC_MEMORY_ this is set as NIHALO_ in MOM_memory.h at compile time; without
-                                ! STATIC_MEMORY_ the default is NIHALO_ in MOM_memory.h (if defined) or 2.
-!NJHALO = 4                      ! default = 4
-                                ! The number of halo points on each side in the y-direction.  With
-                                ! STATIC_MEMORY_ this is set as NJHALO_ in MOM_memory.h at compile time; without
-                                ! STATIC_MEMORY_ the default is NJHALO_ in MOM_memory.h (if defined) or 2.
-! LAYOUT = 4, 4                 !
-                                ! The processor layout that was actually used.
-! IO_LAYOUT = 1, 1              ! default = 1
-                                ! The processor layout to be used, or 0,0 to automatically set the io_layout to
-                                ! be the same as the layout.
 
 ! === module MOM ===
 DIABATIC_FIRST = False           !   [Boolean] default = False
@@ -79,20 +63,8 @@ C_P = 3925.0 !3992.0            !   [J kg-1 K-1] default = 3991.86795711963
                                 ! The heat capacity of sea water, approximated as a constant. This is only used
                                 ! if ENABLE_THERMODYNAMICS is true. The default value is from the TEOS-10
                                 ! definition of conservative temperature.
-CHECK_BAD_SURFACE_VALS = True   !   [Boolean] default = False
+CHECK_BAD_SURFACE_VALS = False  !   [Boolean] default = False
                                 ! If true, check the surface state for ridiculous values.
-BAD_VAL_SSH_MAX = 50.0          !   [m] default = 20.0
-                                ! The value of SSH above which a bad value message is triggered, if
-                                ! CHECK_BAD_SURFACE_VALS is true.
-BAD_VAL_SSS_MAX = 75.0          !   [PPT] default = 45.0
-                                ! The value of SSS above which a bad value message is triggered, if
-                                ! CHECK_BAD_SURFACE_VALS is true.
-BAD_VAL_SST_MAX = 55.0          !   [deg C] default = 45.0
-                                ! The value of SST above which a bad value message is triggered, if
-                                ! CHECK_BAD_SURFACE_VALS is true.
-BAD_VAL_SST_MIN = -3.0          !   [deg C] default = -2.1
-                                ! The value of SST below which a bad value message is triggered, if
-                                ! CHECK_BAD_SURFACE_VALS is true.
 DEFAULT_ANSWER_DATE = 20181231  ! default = 99991231
                                 ! This sets the default value for the various _ANSWERS_DATE parameters.
 WRITE_GEOM = 0                  ! default = 1
@@ -103,9 +75,6 @@ SAVE_INITIAL_CONDS = False      !   [Boolean] default = False
                                 ! If true, write the initial conditions to a file given by IC_OUTPUT_FILE.
 IC_OUTPUT_FILE = "MOM_IC"       ! default = "MOM_IC"
                                 ! The file into which to write the initial conditions.
-
-! === module MOM_hor_index ===
-! Sets the horizontal array index types.
 
 ! === module MOM_fixed_initialization ===
 INPUTDIR = "INPUT"              ! default = "."
@@ -176,8 +145,6 @@ CHANNEL_CONFIG = "none"         ! default = "none"
                                 !       test case.
                                 !     file - Read open face widths everywhere from a
                                 !       NetCDF file on the model grid.
-!CHANNEL_LIST_FILE = "MOM_channels_global_025" ! default = "MOM_channel_list"
-                                ! The file from which the list of narrowed channels is read.
 OBC_NUMBER_OF_SEGMENTS = 4      ! default = 0
                                 ! The number of open boundary segments.
 OBC_FREESLIP_VORTICITY = True  !   [Boolean] default = True
@@ -236,13 +203,10 @@ EXTERIOR_OBC_BUG = False        !   [Boolean] default = True
                                 ! If true, recover a bug in barotropic solver and other routines when boundary
                                 ! contitions interior to the domain are used.
 
-
 ! === module MOM_verticalGrid ===
 ! Parameters providing information about the vertical grid.
 NK = 55                         !   [nondim]
                                 ! The number of model layers.
-
-! === module MOM_tracer_registry ===
 
 ! === module MOM_EOS ===
 DTFREEZE_DP = -7.75E-08         !   [deg C Pa-1] default = 0.0
@@ -264,8 +228,6 @@ RESTART_CHECKSUMS_REQUIRED = False
 USE_IDEAL_AGE_TRACER = True     !   [Boolean] default = False
                                 ! If true, use the ideal_age_example tracer package.
 
-! === module ideal_age_example ===
-
 ! === module MOM_coord_initialization ===
 COORD_CONFIG = "gprime" !"file"           ! default = "none"
                                 ! This specifies how layers are to be defined:
@@ -286,8 +248,6 @@ COORD_CONFIG = "gprime" !"file"           ! default = "none"
                                 !       (read from COORD_FILE) to set layer densities.
                                 !     USER - call a user modified routine.
 GINT = 0.0098                   !   [m s-2]
-!COORD_FILE = "layer_coord.nc"   !
-                                ! The file from which the coordinate densities are read.
 REMAP_UV_USING_OLD_ALG = True   !   [Boolean] default = True
                                 ! If true, uses the old remapping-via-a-delta-z method for remapping u and v. If
                                 ! false, uses the new method that remaps between grids described by an old and
@@ -326,9 +286,6 @@ REMAPPING_SCHEME = "PPM_H4"     ! default = "PLM"
                                 ! PQM_IH4IH3  (4th-order accurate)
                                 ! PQM_IH6IH5  (5th-order accurate)
 
-! === module MOM_grid ===
-! Parameters providing information about the lateral grid.
-
 ! === module MOM_state_initialization ===
 INIT_LAYERS_FROM_Z_FILE = True  !   [Boolean] default = False
                                 ! If true, initialize the layer thicknesses, temperatures, and salinities from a
@@ -340,10 +297,6 @@ TEMP_SALT_Z_INIT_FILE = "ocean_ts_ic.nc"      ! default = "temp_salt_z.nc"
                                 ! The name of the z-space input file used to initialize temperatures (T) and
                                 ! salinities (S). If T and S are not in the same file, TEMP_Z_INIT_FILE and
                                 ! SALT_Z_INIT_FILE must be set.
-!TEMP_Z_INIT_FILE = "" ! default = ""
-                                ! The name of the z-space input file used to initialize temperatures, only.
-!SALT_Z_INIT_FILE = "" ! default = ""
-                                ! The name of the z-space input file used to initialize temperatures, only.
 Z_INIT_FILE_PTEMP_VAR = "temp" ! default = "ptemp"
                                 ! The name of the potential temperature variable in TEMP_Z_INIT_FILE.
 Z_INIT_FILE_SALT_VAR = "salt"   ! default = "salt"
@@ -435,15 +388,6 @@ USE_STORED_SLOPES = True        !   [Boolean] default = False
                                 ! If true, the isopycnal slopes are calculated once and stored for re-use. This
                                 ! uses more memory but avoids calling the equation of state more times than
                                 ! should be necessary.
-INTERPOLATE_RES_FN = False      !   [Boolean] default = True
-                                ! If true, interpolate the resolution function to the velocity points from the
-                                ! thickness points; otherwise interpolate the wave speed and calculate the
-                                ! resolution function independently at each point.
-GILL_EQUATORIAL_LD = True       !   [Boolean] default = False
-                                ! If true, uses Gill's definition of the baroclinic equatorial deformation
-                                ! radius, otherwise, if false, use Pedlosky's definition. These definitions
-                                ! differ by a factor of 2 in front of the beta term in the denominator. Gill's
-                                ! is the more appropriate definition.
 
 ! === module MOM_set_visc ===
 CHANNEL_DRAG = True             !   [Boolean] default = False
@@ -483,8 +427,6 @@ KHTH_MAX_CFL = 0.1              !   [nondimensional] default = 0.8
                                 ! model, but much smaller numbers (e.g. 0.1) seem to work better for ALE-based
                                 ! models.
 
-! === module MOM_continuity ===
-
 ! === module MOM_dynamics_split_RK2 ===
 VISC_REM_BUG = False            !   [Boolean] default = True
                                 ! If true, visc_rem_[uv] in split mode is incorrectly calculated or accounted
@@ -519,8 +461,6 @@ BOUND_CORIOLIS = True           !   [Boolean] default = False
                                 ! (f+rv)v from the four neighboring v-points, and similarly at v-points.  This
                                 ! option would have no effect on the SADOURNY Coriolis scheme if it were
                                 ! possible to use centered difference thickness fluxes.
-
-! === module MOM_PressureForce ===
 
 ! === module MOM_PressureForce_AFV ===
 MASS_WEIGHT_IN_PRESSURE_GRADIENT = True !   [Boolean] default = False
@@ -641,10 +581,10 @@ ENERGETICS_SFC_PBL = True       !   [Boolean] default = False
 EPBL_IS_ADDITIVE = False        !   [Boolean] default = True
                                 ! If true, the diffusivity from ePBL is added to all other diffusivities.
                                 ! Otherwise, the larger of kappa-shear and ePBL diffusivities are used.
-
-! === module MOM_CVMix_KPP ===
-! This is the MOM wrapper to CVMix:KPP
-! See http://cvmix.github.io/
+USE_OM4_MLD_EN_ITER = False     !   [Boolean] default = True
+                                ! If true, uses an older set of iteration coefficients in computing the PE based
+                                ! surface MLD to reproduce OM4 era models.  False uses an updated (general)
+                                ! method.
 
 ! === module MOM_tidal_mixing ===
 ! Vertical Tidal Mixing Parameterization
@@ -678,9 +618,6 @@ TIDEAMP_FILE = "ocean_tidal_amplitude.nc" ! default = "tideamp.nc"
 H2_FILE = "ocean_topog.nc"      !
                                 ! The path to the file containing the sub-grid-scale topographic roughness
                                 ! amplitude with INT_TIDE_DISSIPATION.
-
-! === module MOM_CVMix_conv ===
-! Parameterization of enhanced mixing due to convection via CVMix
 
 ! === module MOM_geothermal ===
 GEOTHERMAL_SCALE = 1.0          !   [W m-2 or various] default = 0.0
@@ -727,12 +664,6 @@ USE_JACKSON_PARAM = True        !   [Boolean] default = False
 MAX_RINO_IT = 25                !   [nondim] default = 50
                                 ! The maximum number of iterations that may be used to estimate the Richardson
                                 ! number driven mixing.
-
-! === module MOM_CVMix_shear ===
-! Parameterization of shear-driven turbulence via CVMix (various options)
-
-! === module MOM_CVMix_ddiff ===
-! Parameterization of mixing due to double diffusion processes via CVMix
 
 ! === module MOM_diabatic_aux ===
 ! The following parameters are used for auxiliary diabatic processes.
@@ -810,53 +741,9 @@ USE_LA_LI2016 = @[use_la_li2016]            !   [nondim] default = False
                                 ! Langmuir number.
 USE_WAVES = @[use_waves]                !   [Boolean] default = False
                                 ! If true, enables surface wave modules.
-WAVE_METHOD = "SURFACE_BANDS"   ! default = "EMPTY"
-                                ! Choice of wave method, valid options include:
-                                !  TEST_PROFILE  - Prescribed from surface Stokes drift
-                                !                  and a decay wavelength.
-                                !  SURFACE_BANDS - Computed from multiple surface values
-                                !                  and decay wavelengths.
-                                !  DHH85         - Uses Donelan et al. 1985 empirical
-                                !                  wave spectrum with prescribed values.
-                                !  LF17          - Infers Stokes drift profile from wind
-                                !                  speed following Li and Fox-Kemper 2017.
-SURFBAND_SOURCE = "COUPLER"     ! default = "EMPTY"
-                                ! Choice of SURFACE_BANDS data mode, valid options include:
-                                !  DATAOVERRIDE  - Read from NetCDF using FMS DataOverride.
-                                !  COUPLER       - Look for variables from coupler pass
-                                !  INPUT         - Testing with fixed values.
-STK_BAND_COUPLER = 3            ! default = 1
-                                ! STK_BAND_COUPLER is the number of Stokes drift bands in the coupler. This has
-                                ! to be consistent with the number of Stokes drift bands in WW3, or the model
-                                ! will fail.
-SURFBAND_WAVENUMBERS = 0.04, 0.11, 0.3305 !   [rad/m] default = 0.12566
-                                ! Central wavenumbers for surface Stokes drift bands.
-EPBL_LANGMUIR_SCHEME = "ADDITIVE" ! default = "NONE"
-                                ! EPBL_LANGMUIR_SCHEME selects the method for including Langmuir turbulence.
-                                ! Valid values are:
-                                !    NONE     - Do not do any extra mixing due to Langmuir turbulence
-                                !    RESCALE  - Use a multiplicative rescaling of mstar to account for Langmuir
-                                !      turbulence
-                                !    ADDITIVE - Add a Langmuir turblence contribution to mstar to other
-                                !      contributions
-LT_ENHANCE_COEF = 0.044         !   [nondim] default = 0.447
-                                ! Coefficient for Langmuir enhancement of mstar
-LT_ENHANCE_EXP = -1.5           !   [nondim] default = -1.33
-                                ! Exponent for Langmuir enhancementt of mstar
-LT_MOD_LAC1 = 0.0               !   [nondim] default = -0.87
-                                ! Coefficient for modification of Langmuir number due to MLD approaching Ekman
-                                ! depth.
-LT_MOD_LAC4 = 0.0               !   [nondim] default = 0.95
-                                ! Coefficient for modification of Langmuir number due to ratio of Ekman to
-                                ! stable Obukhov depth.
-LT_MOD_LAC5 = 0.22              !   [nondim] default = 0.95
-                                ! Coefficient for modification of Langmuir number due to ratio of Ekman to
-                                ! unstable Obukhov depth.
 EPBL_MLD_ITER_BUG = False       !   [Boolean] default = True
                                 ! If true, use buggy logic that gives the wrong bounds for the next iteration
                                 ! when successive guesses increase by exactly EPBL_MLD_TOLERANCE.
-
-! === module MOM_regularize_layers ===
 
 ! === module MOM_opacity ===
 PEN_SW_NBANDS = 3               ! default = 1
@@ -878,12 +765,6 @@ CHECK_DIFFUSIVE_CFL = True      !   [Boolean] default = False
                                 ! If true, use enough iterations the diffusion to ensure that the diffusive
                                 ! equivalent of the CFL limit is not violated.  If false, always use the greater
                                 ! of 1 or MAX_TR_DIFFUSION_CFL iteration.
-
-! === module MOM_neutral_diffusion ===
-! This module implements neutral diffusion of tracers
-
-! === module MOM_lateral_boundary_diffusion ===
-! This module implements lateral diffusion of tracers near boundaries
 
 ! === module MOM_sum_output ===
 MAXTRUNC = 100000               !   [truncations save_interval-1] default = 0
@@ -929,6 +810,6 @@ ADJUST_NET_FRESH_WATER_TO_ZERO = True !   [Boolean] default = False
                                 ! If true, adjusts the net fresh-water forcing seen
                                 ! by the ocean (including restoring) to zero.
 
-! === module MOM_restart ===
-
 ! === module MOM_file_parser ===
+FATAL_UNUSED_PARAMS = True
+
