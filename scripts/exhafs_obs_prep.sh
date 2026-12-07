@@ -535,10 +535,10 @@ if [ ${ANALYSIS_MODEL^^} = JEDI ]; then
         ${PARMjedi}/yaml_templates/bufrquery/bufr_${file}_mapping.yaml > bufr_${file}_mapping.yaml
       if [[ "${bufr}" = "prepbufr" ]]; then
         if [[ "${file}" = "osw_ascat" ]]; then
-          ${APRUNC} python bufr_${file}.py --input="gfs.t${cyc}z.${bufr}.bufr_d" --output="output/hafs.t${cyc}z.conventional_${file}.nc">& log_${file}
+          ${APRUNTMP} python bufr_${file}.py --input="gfs.t${cyc}z.${bufr}.bufr_d" --output="output/hafs.t${cyc}z.conventional_${file}.nc">& log_${file}
         elif [[ "${file}" =~ ^(air_raob|sea_ship|land_synop)$ ]] ; then
           export CYC_TIME=$CDATE
-          ${APRUNC} python bufr_${file}.py \
+          ${APRUNTMP} python bufr_${file}.py \
             --input="gfs.t${cyc}z.${bufr}.bufr_d" \
             --output="output/hafs.t${cyc}z.conventional_${file}.nc" > log_${file} 2>&1
         elif [[ "${file}" = "vadwnd" ]]; then
@@ -628,7 +628,7 @@ if [ ${ANALYSIS_MODEL^^} = JEDI ]; then
      	  echo "Info: Subset ${SUBSET_TO_FIND} was not found. Skipping Python script."
         fi
       elif [[ "${bufr}" = "tldplr" ]]; then
-        ${APRUNCTMP} python bufr_${file}.py gfs.t${cyc}z.${bufr}.bufr_d bufr_${file}_mapping.yaml output/hafs.t${cyc}z.conventional_radar_${file}.nc ${CDATE} >& log_${file}
+        ${APRUNTMP} python bufr_${file}.py gfs.t${cyc}z.${bufr}.bufr_d bufr_${file}_mapping.yaml output/hafs.t${cyc}z.conventional_radar_${file}.nc ${CDATE} >& log_${file}
       elif [[ "${bufr}" = "hdobbufr" ]] || [[ "${bufr}" = "drpsnd" ]] || [[ "${bufr}" = "saldrn" ]]; then
         python bufr_${file}.py gfs.t${cyc}z.${bufr}.bufr_d bufr_${file}_mapping.yaml output/hafs.t${cyc}z.conventional_air_${file}.nc ${CDATE} >& log_${file}
       elif [[ "${bufr}" = "satwnd" ]]; then
@@ -636,22 +636,20 @@ if [ ${ANALYSIS_MODEL^^} = JEDI ]; then
       fi
     elif [ -s gfs.t${cyc}z.${bufr} ]; then
       if [[ "${bufr}" = "tcvital" ]]; then
-	# check previous cycle COM direcotry atcf.f06 exists
-	atcf_f06=${COMhafs%/*/*}/${CDATEprior}/${STORMID^^}/${STORMID,,}.${CDATEprior}.hfsa.trak.atcfunix.f006
-	if [ -f "${atcf_f06}" ] && [ ${RUN_ATM_VI_FGAT} = "NO" ]; then
-	    echo "ATCF 06 File exists: $atcf_f06. Using lat/lon from ATCF to replace the tcvital lat/lon in IODA"
-            python bufr_${file}.py "gfs.t${cyc}z.${bufr}" "output/hafs.t${cyc}z.conventional_${file}.nc" --atcf_file ${atcf_f06} --domain_file ${GEO_PATH} >& log_${file}
-	else
-	    echo "ATCF 06 File does not exist, exporting TcVital info into IODA"
-            python bufr_${file}.py "gfs.t${cyc}z.${bufr}" "output/hafs.t${cyc}z.conventional_${file}.nc" --domain_file ${GEO_PATH} >& log_${file}
-	fi
+        atcf_f06=${COMOLD}/${old_out_prefix}.${RUN,,}.trak.atcfunix.f006
+        if [ -f "${atcf_f06}" ] && [ ${RUN_ATM_VI_FGAT} = "NO" ]; then
+          echo "ATCF 06 File exists: $atcf_f06. Using lat/lon from ATCF to replace the tcvital lat/lon in IODA."
+          python bufr_${file}.py "gfs.t${cyc}z.${bufr}" "output/hafs.t${cyc}z.conventional_${file}.nc" --atcf_file ${atcf_f06} --domain_file ${GEO_PATH} >& log_${file}
+        else
+          python bufr_${file}.py "gfs.t${cyc}z.${bufr}" "output/hafs.t${cyc}z.conventional_${file}.nc" --domain_file ${GEO_PATH} >& log_${file}
+        fi
       fi
     elif [ -s gfs.t${cyc}z.${bufr}.bufr ]; then
       if  [[ "${bufr}" = "nexrad" ]]; then	
         mkdir -p nexrad_superob
         cd nexrad_superob || exit 1
         ${NLN} ../gfs.t${cyc}z.${bufr}.bufr ./l2rwbufr
-	${NLN} ${GEO_PATH} ./C512_oro_data.tile8.nc
+        ${NLN} ${GEO_PATH} ./C512_oro_data.tile8.nc
         ${NCP} -p ${PARMhafs}/obs_prep/nexrad_so.nml.tmp ./
         # set the cycling time
         sed -e "s/_CYCTIME_/${CDATE}/g" \

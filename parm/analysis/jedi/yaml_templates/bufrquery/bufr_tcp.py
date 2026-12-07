@@ -5,6 +5,34 @@ import numpy as np
 import netCDF4 as nc
 from datetime import datetime
 
+def compute_tcp_obserror(pressures_pa):
+    """
+    Computes TCP observation error following GSI tcv_mod:
+      tcp_refps = 1000.0 hPa
+      tcp_width = 50.0 hPa
+      tcp_ermin = 0.75 hPa
+      tcp_ermax = 5.0 hPa
+      psdif = tcp_refps - psob
+      alpha = min(max(psdif / tcp_width, 0.0), 1.0)
+      oberr = tcp_ermin + (tcp_ermax - tcp_ermin) * alpha
+
+    Returns error in Pascals (Pa) to match IODA standard units.
+    """
+    tcp_refps = 1000.0
+    tcp_width = 50.0
+    tcp_ermin = 0.75
+    tcp_ermax = 5.0
+
+    # Convert Pascals to hPa for calculation
+    psob = np.asarray(pressures_pa, dtype=np.float32) / 100.0
+
+    psdif = tcp_refps - psob
+    alpha = np.clip(psdif / tcp_width, 0.0, 1.0)
+    oberr_hpa = tcp_ermin + (tcp_ermax - tcp_ermin) * alpha
+
+    # Convert hPa back to Pascals
+    return (oberr_hpa * 100.0).astype(np.float32)
+
 def parse_tcvitals(filepath):
     """
     Parses a tcvitals text file and extracts arrays for IODA conversion.
@@ -68,12 +96,16 @@ def parse_tcvitals(filepath):
             # IODA standard is usually Pascals, so multiply by 100
             pressures.append(pmin_hpa * 100.0)
 
+    pressures_arr = np.array(pressures, dtype=np.float32)
+    obs_errors_arr = compute_tcp_obserror(pressures_arr)
+
     return {
         'lats': np.array(lats, dtype=np.float32),
         'lons': np.array(lons, dtype=np.float32),
         'times': np.array(times, dtype=np.int64),
         'station_ids': np.array(station_ids, dtype=object),
-        'pressures': np.array(pressures, dtype=np.float32)
+        'pressures': pressures_arr,
+        'obs_errors': obs_errors_arr
     }
 
 def parse_atcf_fhr06(filepath):
@@ -125,7 +157,6 @@ def get_domain_bounds(domain_file):
     Also detects if the domain longitudes are 0-360 or -180 to 180.
     """
     with nc.Dataset(domain_file, 'r') as ds:
-        # Load arrays (ignoring masked missing values if any)
         domain_lats = ds.variables['geolat'][:]
         domain_lons = ds.variables['geolon'][:]
         
@@ -157,17 +188,16 @@ def filter_by_domain(data, bounds):
     else:
         check_lons = (data['lons'] + 180) % 360 - 180
  
-    # Create a boolean mask of points inside the bounding box
     mask = (lats >= min_lat) & (lats <= max_lat) & (check_lons >= min_lon) & (check_lons <= max_lon)
    
     print(f"min lon {min_lon}, max lon {max_lon}") 
-    # Apply the mask to all data arrays
     filtered_data = {
         'lats': data['lats'][mask],
         'lons': data['lons'][mask],
         'times': data['times'][mask],
         'station_ids': data['station_ids'][mask],
-        'pressures': data['pressures'][mask]
+        'pressures': data['pressures'][mask],
+        'obs_errors': data['obs_errors'][mask]
     }
     
     kept_count = np.sum(mask)
@@ -242,16 +272,17 @@ def write_ioda_netcdf(data, out_filepath):
     var_pmin.long_name = 'Sea Level Pressure'
     var_pmin[:] = data['pressures']
 
-    # 6. ObsError Variable
+    # 6. ObsError Variable (Calculated following GSI tcv_mod)
     var_err = err_grp.createVariable('stationPressure', 'f4', ('Location',))
     var_err.units = 'Pa'
-    var_err[:] = np.full(nlocs, 75.0, dtype=np.float32)
+    var_err.long_name = 'Sea Level Pressure Observation Error'
+    var_err[:] = data['obs_errors']
 
     # 7. PreQC/QualityMarker Variable
     var_qc = qm_grp.createVariable('stationPressure', 'i4', ('Location',))
     var_qc[:] = np.zeros(nlocs, dtype=np.int32)
 
-    # 8. ObsType Variable <-- Added ObsType variable mapping to 112
+    # 8. ObsType Variable
     var_type = type_grp.createVariable('stationPressure', 'i4', ('Location',))
     var_type.long_name = 'Observation Type'
     var_type[:] = np.full(nlocs, 112, dtype=np.int32)
@@ -280,17 +311,14 @@ def main():
             atcf_coords = parse_atcf_fhr06(args.atcf_file)
             
             for i, stid in enumerate(parsed_data['station_ids']):
-                # Extract the standard storm ID (e.g. from NHC_02L -> 02L)
                 storm_id = stid.split('_')[-1]
                 cyc_num_only = ''.join(filter(str.isdigit, storm_id))
                 
-                # Check for an exact storm ID match (e.g. '02L' == '02L')
                 if storm_id in atcf_coords:
                     parsed_data['lats'][i] = atcf_coords[storm_id][0]
                     parsed_data['lons'][i] = atcf_coords[storm_id][1]
                     print(f"Updated {stid} with ATCF FHR 06 lat/lon: {atcf_coords[storm_id]}")
                 else:
-                    # Fallback check: match just the digits (e.g., '02' == '02')
                     fallback_matches = [k for k in atcf_coords if ''.join(filter(str.isdigit, k)) == cyc_num_only]
                     if fallback_matches:
                         match_key = fallback_matches[0]
