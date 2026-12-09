@@ -35,30 +35,23 @@ FGAT_MODEL=${FGAT_MODEL:-gfs}
 FGAT_HR=${FGAT_HR:-00}
 
 vi_force_cold_start=${vi_force_cold_start:-no}
-# WORKAROUND: Force cold start for storms too close to outer boundaries
-if [[ ${vi_force_cold_start,,} != "yes" ]]; then
-  # Lew.Gramer@noaa.gov 2026-07-16
-  if [[ ${pubbasin2} == AL ]]; then
-    if [[ ${target_lat%[.][0-9]*} -ge 32 ]] || [[ ${target_lon%[.][0-9]*} -le -97 ]] || [[ ${target_lon%[.][0-9]*} -ge -40 ]]; then # Atl domain
-      echo "WARNING: FORCING COLD START: Initial position ${target_lon},${target_lat} too close to D01 boundary"
-      vi_force_cold_start=yes
-    fi
-  elif [[ ${pubbasin2} == EP ]]; then
-    if [[ ${target_lat%[.][0-9]*} -ge 32 ]] || [[ ${target_lon%[.][0-9]*} -le -140 ]] || [[ ${target_lon%[.][0-9]*} -ge -103 ]]; then # Pac domain
-      echo "WARNING: FORCING COLD START: Initial position ${target_lon},${target_lat} too close to D01 boundary"
-      vi_force_cold_start=yes
-    fi
-  else
-    if [[ ${target_lat%[.][0-9]*} -ge 32 ]] || [[ ${target_lon%[.][0-9]*} -le -110 ]] || [[ ${target_lon%[.][0-9]*} -ge -40 ]]; then # M domain
-      echo "WARNING: FORCING COLD START: Initial position ${target_lon},${target_lat} too close to D01 boundary"
-      vi_force_cold_start=yes
-    fi
-  fi
-fi
 
-#useFakestormInit=false
+# Multistorm (basin-scale) settings
+RUN_MULTISTORM=${RUN_MULTISTORM:-NO}
+fakestormid=${fakestormid:-00L}
+# For a real storm in a multistorm run, use the fake storm (basin-scale) init
+# as the current cycle's VI input instead of the storm's own init.
 # Lew.Gramer@noaa.gov 2026-07-13
-useFakestormInit=true
+if [ "${RUN_MULTISTORM}" = YES ] && [ "${STORMID^^}" != "${fakestormid^^}" ]; then
+  useFakestormInit=${vi_use_fakestorm_init:-true}
+else
+  useFakestormInit=false
+fi
+# Half width (deg) of the VI box, and the number of grid cells, that must fit
+# inside the basin-scale parent domain for a warm start. The default of 15 deg
+# is the 30-deg box used for the storm vortex itself.
+vi_domain_check_halfwidth=${vi_domain_check_halfwidth:-15}
+vi_domain_check_margin=${vi_domain_check_margin:-10}
 
 if [ "${ENSDA}" = YES ]; then
   export nest_grids=${nest_grids_ens:-${nest_grids}}
@@ -85,11 +78,95 @@ else
 
   if [ "${useFakestormInit}" = "true" ]; then
     # #### Lew.Gramer@noaa.gov 2026-07-13
-    echo "WARNING: FORCING VI from 00L init: Initial position ${target_lon},${target_lat}"
-    WORKhafs_fakestorm=${WORKhafs:0:-3}00L
+    echo "WARNING: FORCING VI from ${fakestormid} init: Initial position ${target_lon},${target_lat}"
+    WORKhafs_fakestorm=${WORKhafs:0:-3}${fakestormid}
     export RESTARTinit_fakestorm=${WORKhafs_fakestorm}/intercom/RESTART_init
-    export RESTARTinit=$RESTARTinit_fakestorm
-    if [ ! -d $RESTARTinit ]; then echo "FATAL ERROR: MISSING RESTARTinit=$RESTARTinit"; exit -1; fi
+    if [ ! -d ${RESTARTinit_fakestorm} ]; then
+      echo "FATAL ERROR: MISSING RESTARTinit=${RESTARTinit_fakestorm}"
+      exit 1
+    fi
+    # The fake storm init has the basin-scale parent plus one nest per storm
+    # (nest02 for the first storm in multistorm_sids, nest03 for the second,
+    # ...), while the VI tools always work on the parent and nest02. Build a
+    # view of the fake storm init in which this storm's nest appears as nest02.
+    vi_nestno=0
+    nestno=1
+    for sid in $(echo ${multistorm_sids} | tr ',' ' '); do
+      nestno=$((nestno+1))
+      if [ "${sid^^}" = "${STORMID^^}" ]; then
+        vi_nestno=${nestno}
+        break
+      fi
+    done
+    if [ ${vi_nestno} -lt 2 ]; then
+      echo "FATAL ERROR: ${STORMID} not found in multistorm_sids=${multistorm_sids}"
+      exit 1
+    fi
+    vi_neststr=nest$(printf "%02d" ${vi_nestno})
+    echo "INFO: ${STORMID} is ${vi_neststr} of the ${fakestormid} init"
+    export RESTARTinit=${WORKhafs}/intercom/RESTART_init_${fakestormid,,}_view
+    rm -rf ${RESTARTinit}
+    mkdir -p ${RESTARTinit}
+    nlinked=0
+    for file in ${RESTARTinit_fakestorm}/*; do
+      fname=$(basename ${file})
+      case ${fname} in
+        *${vi_neststr}*)
+          fview=${fname//${vi_neststr}/nest02}
+          fview=${fview//.tile${vi_nestno}./.tile2.}
+          nlinked=$((nlinked+1))
+          ;;
+        *nest[0-9][0-9]*)
+          continue
+          ;;
+        *)
+          fview=${fname}
+          ;;
+      esac
+      ${NLN} ${file} ${RESTARTinit}/${fview}
+    done
+    if [ ${nlinked} -eq 0 ]; then
+      echo "FATAL ERROR: no ${vi_neststr} files found in ${RESTARTinit_fakestorm}"
+      exit 1
+    fi
+  fi
+fi
+
+# Force cold start if the VI box around the storm does not fit inside the
+# basin-scale parent domain of the prior cycle (multistorm only; a storm-centric
+# parent domain always contains the box).
+if [[ ${vi_force_cold_start,,} != "yes" ]] && [ "${RUN_MULTISTORM}" = YES ] && [ -d ${RESTARTinp} ]; then
+  vi_grid_file=${RESTARTinp}/grid_mspec_${CDATE:0:4}_${CDATE:4:2}_${CDATE:6:2}_${CDATE:8:2}.nc
+  if [ ! -s ${vi_grid_file} ]; then
+    vi_grid_file=${RESTARTinp}/grid_spec.nc
+  fi
+  vi_domain_msg=$(${USHhafs}/hafs_vi_domain_check.py ${vi_grid_file} ${target_lon} ${target_lat} \
+                    --halfwidth=${vi_domain_check_halfwidth} --margin=${vi_domain_check_margin} 2>&1)
+  vi_domain_rc=$?
+  echo "INFO: VI domain check: ${vi_domain_msg}"
+  if [ ${vi_domain_rc} -eq 1 ]; then
+    echo "WARNING: FORCING COLD START: Initial position ${target_lon},${target_lat} too close to D01 boundary"
+    vi_force_cold_start=yes
+  elif [ ${vi_domain_rc} -ne 0 ]; then
+    # Could not do the check: fall back to the fixed limits
+    # Lew.Gramer@noaa.gov 2026-07-16
+    echo "WARNING: VI domain check failed, using fixed position limits"
+    if [[ ${pubbasin2} == AL ]]; then
+      if [[ ${target_lat%[.][0-9]*} -ge 32 ]] || [[ ${target_lon%[.][0-9]*} -le -97 ]] || [[ ${target_lon%[.][0-9]*} -ge -40 ]]; then # Atl domain
+        vi_force_cold_start=yes
+      fi
+    elif [[ ${pubbasin2} == EP ]]; then
+      if [[ ${target_lat%[.][0-9]*} -ge 32 ]] || [[ ${target_lon%[.][0-9]*} -le -140 ]] || [[ ${target_lon%[.][0-9]*} -ge -103 ]]; then # Pac domain
+        vi_force_cold_start=yes
+      fi
+    else
+      if [[ ${target_lat%[.][0-9]*} -ge 32 ]] || [[ ${target_lon%[.][0-9]*} -le -110 ]] || [[ ${target_lon%[.][0-9]*} -ge -40 ]]; then # M domain
+        vi_force_cold_start=yes
+      fi
+    fi
+    if [[ ${vi_force_cold_start,,} == "yes" ]]; then
+      echo "WARNING: FORCING COLD START: Initial position ${target_lon},${target_lat} too close to D01 boundary"
+    fi
   fi
 fi
 
@@ -148,7 +225,7 @@ for file in $(/bin/ls -1 ${RESTARTdst}/${CDATE:0:8}.${CDATE:8:2}0000* \
                          ${RESTARTdst}/grid_*spec*.nc \
                          ${RESTARTdst}/oro_data*.nc) ; do
   fname=$(basename ${file})
-  echo ${NCP} -rp ${RESTARTdst}/${fname} ${RESTARTout}/${fname} >> cmdfile
+  echo ${NCP} -rp $(readlink -f ${file}) ${RESTARTout}/${fname} >> cmdfile
 done
 chmod +x cmdfile
 if [ $USE_CFP = "YES" ] ; then
@@ -651,7 +728,7 @@ for file in $(/bin/ls -1 ${RESTARTdst}/${CDATE:0:8}.${CDATE:8:2}0000* \
                          ${RESTARTdst}/grid_*spec*.nc \
                          ${RESTARTdst}/oro_data*.nc) ; do
   fname=$(basename ${file})
-  echo ${NCP} -rp ${RESTARTdst}/${fname} ${RESTARTout}/${fname} >> cmdfile
+  echo ${NCP} -rp $(readlink -f ${file}) ${RESTARTout}/${fname} >> cmdfile
 done
 chmod +x cmdfile
 if [ $USE_CFP = "YES" ] ; then
