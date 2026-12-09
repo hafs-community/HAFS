@@ -1747,12 +1747,27 @@ class HAFSLauncher(HAFSConfig):
                 #         iau_inc_scale=str(2.)
                 #     self.set('holdvars','iau_inc_scale',''.join(iau_inc_scale))
                 #     logger.info(f'Updated iau_inc_scale={iau_inc_scale}')
+                # iau_inc_scale has one value per grid: the first is for the
+                # parent, and value i+1 is for the nest of storm i (syndat[i]).
+                # A value of -999 is replaced by 1.0 if that storm's tcvitals
+                # wmax is above 33 m/s, otherwise by 2.0. The parent has no
+                # IAU increments; it gets the value for the first storm.
                 if "-999" in iau_inc_scale:
                     logger.info(f'Original iau_inc_scale={iau_inc_scale}')
-                    iau_inc_scale=self.getstr('forecast','iau_inc_scale').split(',')
-                    for i in range(0,nest_grids-1):
-                        logger.info(f'Current wmax={syndat[i].wmax}')
-                        if syndat[i-1].wmax > 33:
+                    iau_inc_scale=[s.strip() for s in self.getstr('forecast','iau_inc_scale').split(',')]
+                    # A shorter list (e.g., a single value) applies its last value to the remaining grids
+                    while len(iau_inc_scale) < nest_grids:
+                        iau_inc_scale.append(iau_inc_scale[-1])
+                    for i in range(0,nest_grids):
+                        if iau_inc_scale[i] != '-999':
+                            continue
+                        isd=max(i-1,0)
+                        if isd >= len(syndat):
+                            logger.warning(f'No tcvitals for grid {i+1}, set iau_inc_scale to 2.0')
+                            iau_inc_scale[i]=str(2.)
+                            continue
+                        logger.info(f'Grid {i+1}: {syndat[isd].stormid3} wmax={syndat[isd].wmax}')
+                        if syndat[isd].wmax > 33:
                             iau_inc_scale[i]=str(1.)
                         else:
                             iau_inc_scale[i]=str(2.)

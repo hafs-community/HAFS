@@ -1248,6 +1248,10 @@ for n in $(seq 2 ${nest_grids}); do
   tc_pbl_nml=$( echo ${tc_pbl} | cut -d , -f ${n} )
   shal_cnv_nml=$( echo ${shal_cnv} | cut -d , -f ${n} )
   do_deep_nml=$( echo ${do_deep} | cut -d , -f ${n} )
+  # iau_inc_scale has one value per grid (set by the launcher from each
+  # storm's tcvitals intensity); a single value applies to all grids
+  iau_inc_scale_nml=$( echo ${iau_inc_scale} | cut -d , -f ${n} )
+  iau_inc_scale_nml=${iau_inc_scale_nml:-$( echo ${iau_inc_scale} | cut -d , -f 1 )}
   blocksize=$(( ${npy_nml}/${layouty_nml} ))
   if [ ${RUN_ANALYSIS:-NO} = "YES" ] && [ ${ANALYSIS_D02:-NO} = "YES" ] && \
      [ ${RUN_INIT:-NO} = "NO" ] && [ ${iau_regional:-.false.} = ".true." ]; then
