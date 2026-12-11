@@ -5,6 +5,7 @@
 # ldo_enscalc_option=2: enkf_recenter, recenter the ensemble memmber analysis around the deterministic EnVar analysis
 
 set -xe
+set -o pipefail
 
 if [ ${ENSDA} = YES ]; then
   export NHRS=${NHRS_ENS:-126}
@@ -47,9 +48,14 @@ hhprior=$(echo ${CDATEprior} | cut -c9-10)
 
 export RESTARTens_inp=${COMOLD}/${old_out_prefix}.RESTART_ens
 export RESTARTens_anl=${WORKhafs}/intercom/RESTART_analysis_ens
+export RESTARTens_src=${RESTARTens_inp}
+if [[ "${ANALYSIS_MODEL}" == "JEDI" && "${ldo_enscalc_option}" -eq 2 ]]; then
+  export RESTARTens_src=${RESTARTens_jedi_src:-${RESTARTens_anl}}
+fi
 export DIAGens_anl=${COMhafs}
 export GRID_RATIO_ENS=${GRID_RATIO_ENS:-1}
 DATOOL=${DATOOL:-${EXEChafs}/hafs_tools_datool.x}
+NCKS=${NCKS:-ncks}
 mkdir -p ${RESTARTens_anl}
 mkdir -p ${DIAGens_anl}
 
@@ -63,16 +69,16 @@ DATA=${DATA:-${WORKhafs}/enkf_mean}
 mkdir -p ${DATA}
 cd ${DATA}
 
-if [ $ldo_enscalc_option -eq 1 ]; then # enkf_mean 
+if [ $ldo_enscalc_option -eq 1 ]; then # enkf_mean
   MEAN='.true.'
   RECENTER='.false.'
   # prepare ensemble mean files
   memstr="mem001"
-  ${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc fv3sar_tile1_dynvar
-  ${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc fv3sar_tile1_tracer
-  ${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc fv3sar_tile1_sfcvar
+  ${NCKS} -4 -L 0 -O ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc fv3sar_tile1_dynvar
+  ${NCKS} -4 -L 0 -O ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc fv3sar_tile1_tracer
+  ${NCKS} -4 -L 0 -O ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc fv3sar_tile1_sfcvar
   ${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.coupler.res coupler.res
-  ${NLN} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_core.res.nc fv_core.res.nc   
+  ${NLN} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_core.res.nc fv_core.res.nc
   ${NLN} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_srf_wnd.res.tile1.nc fv_srf_wnd.res.tile1.nc
   for memstr in $(seq -f 'mem%03g' 1 $nens); do
     ${NLN} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc fv3sar_tile1_${memstr}_dynvar
@@ -83,9 +89,9 @@ else # enkf_recenter
   MEAN='.false.'
   RECENTER='.true.'
   memstr="mem001"
-  ${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc control_dynvar
-  ${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc control_tracer
-  ${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc control_sfcvar
+  ${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc control_dynvar
+  ${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc control_tracer
+  ${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc control_sfcvar
   ${NLN} control_sfcvar control_sfc_data.nc
   ${NLN} control_tracer control_fv_tracer.res.tile1.nc
   ${NLN} control_dynvar control_fv_core.res.tile1.nc
@@ -112,21 +118,21 @@ else # enkf_recenter
     fi
   done
 
-  ${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc fv3sar_tile1_dynvar
-  ${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc fv3sar_tile1_tracer
-  ${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc fv3sar_tile1_sfcvar
+  ${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc fv3sar_tile1_dynvar
+  ${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc fv3sar_tile1_tracer
+  ${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc fv3sar_tile1_sfcvar
   # ----------------------------------------------------------------------
   # Prepare ensemble member files for recenter in parallel
   # ----------------------------------------------------------------------
   ENBATCH_FILE="./enkf_recenter_prep_cmdfile"
   rm -f "${ENBATCH_FILE}"
   for memstr in $(seq -f 'mem%03g' 1 "${nens}"); do
-    echo "${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc fv3sar_tile1_${memstr}_dynvar" >> "${ENBATCH_FILE}"
-    echo "${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc fv3sar_tile1_${memstr}_tracer" >> "${ENBATCH_FILE}"
-    echo "${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc fv3sar_tile1_${memstr}_sfcvar" >> "${ENBATCH_FILE}"
-    echo "${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc rec_fv3sar_tile1_${memstr}_dynvar" >> "${ENBATCH_FILE}"
-    echo "${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc rec_fv3sar_tile1_${memstr}_tracer" >> "${ENBATCH_FILE}"
-    echo "${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc rec_fv3sar_tile1_${memstr}_sfcvar" >> "${ENBATCH_FILE}"
+    echo "${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc fv3sar_tile1_${memstr}_dynvar" >> "${ENBATCH_FILE}"
+    echo "${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc fv3sar_tile1_${memstr}_tracer" >> "${ENBATCH_FILE}"
+    echo "${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc fv3sar_tile1_${memstr}_sfcvar" >> "${ENBATCH_FILE}"
+    echo "${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc rec_fv3sar_tile1_${memstr}_dynvar" >> "${ENBATCH_FILE}"
+    echo "${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc rec_fv3sar_tile1_${memstr}_tracer" >> "${ENBATCH_FILE}"
+    echo "${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc rec_fv3sar_tile1_${memstr}_sfcvar" >> "${ENBATCH_FILE}"
   done
   chmod +x "${ENBATCH_FILE}"
   ncmd=$(wc -l < "${ENBATCH_FILE}")
@@ -155,8 +161,11 @@ sed -e "s/_ENS_SIZE_/${nens:-40}/g" \
     hafs_mean_recenter.nml.tmp > hafs_mean_recenter.nml
 
 RECENTEREXEC=${RECENTEREXEC:-$HOMEhafs/exec/hafs_tools_enmean_recenter.x}
-${APRUNC} ${RECENTEREXEC} < hafs_mean_recenter.nml 2>&1 | tee stdout
-export err=$?
+if ${APRUNC} ${RECENTEREXEC} < hafs_mean_recenter.nml 2>&1 | tee stdout; then
+  export err=0
+else
+  export err=$?
+fi
 err_chk
 
 if  [ $ldo_enscalc_option -eq 1 ]; then # enkf_mean
