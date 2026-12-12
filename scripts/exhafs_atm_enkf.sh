@@ -8,7 +8,7 @@
 ################################################################################
 set -x -o pipefail
 
-export USE_CFP=${USE_CFP:NO}
+export USE_CFP=${USE_CFP:-NO}
 
 CDATE=${CDATE:-${YMDH}}
 yr=$(echo $CDATE | cut -c1-4)
@@ -449,16 +449,50 @@ export err=$?; err_chk
 rm jedi.out.*
 cat ./jedi.out > ${DASOUT}
 
+# Postprocess each member independently. The serial ua_update_u action
+# must be called directly under CFP/mpiserial (no nested MPI launcher).
+export DATOOL
+export NCKS=${NCKS:-ncks}
+export OMP_NUM_THREADS=1
+
 process_member() {
   memout="$1"
   echo "[${memout}] Processing"
-  mkdir -p ${RESTARTens_anl}/${memout}
+  mkdir -p ${RESTARTens_anl}/${memout} || return 1
   ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.coupler.res ${RESTARTens_anl}/${memout}/${FV3_CPLR_ENS_FILE} || return 1
-  ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.fv_core.res.nc ${RESTARTens_anl}/${memout}/${FV3_CORE_ENS_FILE} || return 1
+  # Regenerate FV3 D-grid winds from the JEDI A-grid analysis.
+  local core_in="${DATA}/output/${memout}/${PDY}.${cyc}0000.fv_core.res.nc"
+  local core_out="${RESTARTens_anl}/${memout}/${FV3_CORE_ENS_FILE}"
+  local core_tmp="${core_out}.tmp"
+  local grid="${COMOLD}/${old_out_prefix}.RESTART_ens/${memout}/grid_spec.nc"
+  local log="${DATA}/log_datool_${memout}"
+  local header
+  rm -f "${core_tmp}" || return 1
+  header=$(ncdump -h "${core_in}") || return 1
+  if grep -Eq '^[[:space:]]*(float|double)[[:space:]]+u[[:space:]]*\(' <<< "${header}"; then
+    # DATOOL updates the input file in place when u/v already exist.
+    ${NCP} "${core_in}" "${core_tmp}" || return 1
+    "${DATOOL}" ua_update_u --in_grid="${grid}" --in_file="${core_tmp}" --out_file="${core_tmp}" > "${log}" 2>&1 || return 1
+  else
+    # Otherwise DATOOL creates a new restart containing u/v.
+    "${DATOOL}" ua_update_u --in_grid="${grid}" --in_file="${core_in}" --out_file="${core_tmp}" > "${log}" 2>&1 || return 1
+  fi
+  # Some DATOOL error paths use STOP without a nonzero status.
+  grep -q '=== finished ua_update_u ' "${log}" || return 1
+  header=$(ncdump -h "${core_tmp}") || return 1
+  for wind in u v ua va; do
+    grep -Eq "^[[:space:]]*(float|double)[[:space:]]+${wind}[[:space:]]*\(" <<< "${header}" || return 1
+  done
+  mv -f "${core_tmp}" "${core_out}" || return 1
   ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.fv_tracer.res.nc ${RESTARTens_anl}/${memout}/${FV3_TRCR_ENS_FILE} || return 1
+  # Restore background SGS TKE, as in exhafs_atm_analysis.sh.
+  "${NCKS}" -A -C -v sgs_tke \
+    "${COMOLD}/${old_out_prefix}.RESTART_ens/${memout}/${FV3_TRCR_ENS_FILE}" \
+    "${RESTARTens_anl}/${memout}/${FV3_TRCR_ENS_FILE}" || return 1
   ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.fv_srf_wnd.res.nc ${RESTARTens_anl}/${memout}/${FV3_SFCW_ENS_FILE} || return 1
   ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.sfc_data.nc ${RESTARTens_anl}/${memout}/analysis.${FV3_SFCD_ENS_FILE} || return 1
   ${NCP} ${COMOLD}/${old_out_prefix}.RESTART_ens/${memout}/${FV3_SFCD_ENS_FILE} ${RESTARTens_anl}/${memout}/${FV3_SFCD_ENS_FILE} || return 1
+  touch "${DATA}/.enkf_member_${memout}.done" || return 1
   echo "[${memout}] Done"
 }
 
@@ -471,6 +505,7 @@ export FV3_CPLR_ENS_FILE FV3_CORE_ENS_FILE FV3_TRCR_ENS_FILE FV3_SFCW_ENS_FILE F
 rm -f cmdfile
 for mem in $(seq 1 ${n_ens_fv3sar}); do
   memout=$(printf "mem%03d" "$mem")
+  rm -f "${DATA}/.enkf_member_${memout}.done"
   echo "bash -c 'process_member ${memout}'" >> cmdfile
 done
 chmod +x cmdfile
@@ -481,3 +516,12 @@ if [ $USE_CFP = "YES" ]; then
 else
   ${APRUNC} ${MPISERIAL} -m cmdfile
 fi
+export err=$?; err_chk
+# Do not allow recenter to start with incomplete member postprocessing.
+for mem in $(seq 1 ${n_ens_fv3sar}); do
+  memout=$(printf "mem%03d" "$mem")
+  if [ ! -f "${DATA}/.enkf_member_${memout}.done" ]; then
+    echo "FATAL ERROR: EnKF restart preparation failed for ${memout}"
+    exit 1
+  fi
+done

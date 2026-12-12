@@ -315,11 +315,7 @@ run_ensemble_convert() {
   test -d "${DATA}/ens_member_cwd/mem001/intercom/ENS_PREP/mem001" || exit 1
 
   ${APRUNC} ./hafs_jedi_convert.x "${ens_yaml}" "ens_${tag}.out" > "${log_file}" 2>&1
-  export err=$?
-  if [ "${err}" -ne 0 ]; then
-    echo "ERROR: Ensemble ConvertState failed for ${tag}; see ${log_file}" >&2
-  fi
-  err_chk
+  export err=$?; err_chk
 
   rm -f "ens_${tag}.out".*
 }
@@ -487,11 +483,7 @@ while IFS= read -r file; do
     failed=1
   fi
 done < "${ENS_POST_LIST}"
-
-if [ "${failed}" -ne 0 ]; then
-  export err=1
-  err_chk
-fi
+export err=$?; err_chk
 
 echo "INFO: NetCDF post-processing completed"
 

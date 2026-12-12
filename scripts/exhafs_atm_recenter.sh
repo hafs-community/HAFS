@@ -161,12 +161,8 @@ sed -e "s/_ENS_SIZE_/${nens:-40}/g" \
     hafs_mean_recenter.nml.tmp > hafs_mean_recenter.nml
 
 RECENTEREXEC=${RECENTEREXEC:-$HOMEhafs/exec/hafs_tools_enmean_recenter.x}
-if ${APRUNC} ${RECENTEREXEC} < hafs_mean_recenter.nml 2>&1 | tee stdout; then
-  export err=0
-else
-  export err=$?
-fi
-err_chk
+${APRUNC} ${RECENTEREXEC} < hafs_mean_recenter.nml 2>&1 | tee stdout
+export err=$?; err_chk
 
 if  [ $ldo_enscalc_option -eq 1 ]; then # enkf_mean
   memstr="ensmean"
@@ -270,8 +266,7 @@ elif [ $ldo_enscalc_option -eq 2 ]; then # enkf_recenter
     else
       ${APRUNC} ${MPISERIAL} -m "${cmdfile}"
     fi
-    export err=$?
-    err_chk
+    export err=$?; err_chk
   fi
 else
   echo "Wrong ldo_enscalc_option: $ldo_enscalc_option"
