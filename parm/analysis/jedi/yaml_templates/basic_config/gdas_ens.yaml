@@ -96,5 +96,5 @@ states:
       geopotential_at_surface: phis
       soilMoistureVolumetric: smc
       totalSnowDepth: snwdph
-      eastward_wind_at_surface: u_srf
-      northward_wind_at_surface: v_srf
+      eastward_wind_at_surface_adjacent_layer: u_srf
+      northward_wind_at_surface_adjacent_layer: v_srf

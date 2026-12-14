@@ -113,6 +113,13 @@ if [ "${ENSDA}" = YES ]; then
   glob_do_deep=${glob_do_deep_ens:-.true.}
   k_split=${k_split_ens:-4}
   n_split=${n_split_ens:-5}
+  # One-off override for a single member of this cycle (e.g. a member that blows up):
+  # if ${WORKhafs}/forecast_ens_override_mem${ENSID}.sh exists, source it (e.g. k_split=3; n_split=10)
+  if [ -s ${WORKhafs}/forecast_ens_override_mem${ENSID}.sh ]; then
+    echo "Sourcing member override ${WORKhafs}/forecast_ens_override_mem${ENSID}.sh:"
+    cat ${WORKhafs}/forecast_ens_override_mem${ENSID}.sh
+    source ${WORKhafs}/forecast_ens_override_mem${ENSID}.sh
+  fi
   layoutx=${layoutx_ens:-40}
   layouty=${layouty_ens:-30}
   npx=${npx_ens:-2881}

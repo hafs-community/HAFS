@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import bufr
+from bufr.obs_builder import gather_and_encode, get_comm, initialize_mpi
 import argparse
 import netCDF4 as nc
 import numpy as np
@@ -214,7 +215,7 @@ def _make_obs(comm, input_path, yaml_path):
         # If cacache does not exist, get data into cache
         # Get data info container first
         logging(comm, f'The cache is not existed')
-        container = bufr.Parser(input_path, yaml_path).parse()
+        container = bufr.Parser(input_path, yaml_path).parse(comm)
     return cache, container
 
 
@@ -229,7 +230,7 @@ def _mark_one_data(comm, cache, input_path, yaml_path, category, container=None)
 
 
 def create_obs_group(input_path1, input_path2, yaml_1b, yaml_es, category, env, cycle_time=None):
-    comm = bufr.mpi.Comm(env["comm_name"])
+    comm = get_comm(env["comm_name"])
 
     logging(comm, f'Imput_path: {input_path1}, {input_path2}, and category: {category}')
     logging(comm, f'Entering function to create obs group for {category} with yaml path {yaml_es} and {yaml_1b}')
@@ -242,6 +243,11 @@ def create_obs_group(input_path1, input_path2, yaml_1b, yaml_es, category, env, 
         _add_time_offset(comm, container_1, cycle_time)
     if not cache_2:
         _add_time_offset(comm, container_2, cycle_time)
+
+    if not cache_1:
+        container_1.all_gather(comm)
+    if not cache_2:
+        container_2.all_gather(comm)
 
     container = container_1
 
@@ -259,7 +265,7 @@ def create_obs_group(input_path1, input_path2, yaml_1b, yaml_es, category, env, 
 
 def create_obs_file(input_path1, input_path2, yaml_1b, yaml_es, output_path, cycle_time):
 
-    comm = bufr.mpi.Comm("world")
+    comm = get_comm()
 
     logging(comm, f'Imput_path: {input_path1} and {input_path2}')
     logging(comm, f'Entering function with yaml path {yaml_es} and {yaml_1b}')
@@ -279,16 +285,18 @@ def create_obs_file(input_path1, input_path2, yaml_1b, yaml_es, output_path, cyc
     description = _make_description(yaml_es, update=True)
 
     # Encode the data
-    if comm.rank() == 0:
-        netcdfEncoder(description).encode(container, output_path)
+    gather_and_encode(
+        container,
+        comm,
+        lambda gathered: netcdfEncoder(description).encode(gathered, output_path),
+    )
 
     logging(comm, f'Return the encoded data')
 
 
 if __name__ == '__main__':
     start_time = time.time()
-    bufr.mpi.App(sys.argv)
-    comm = bufr.mpi.Comm("world")
+    comm = initialize_mpi(sys.argv)
 
     # Required input arguments as positional arguments
     parser = argparse.ArgumentParser(description="Convert BUFR to NetCDF using a mapping file.")

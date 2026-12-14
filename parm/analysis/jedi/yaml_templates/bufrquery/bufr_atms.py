@@ -4,7 +4,20 @@ import os
 import argparse
 import time
 import calendar
+import faulthandler
+
+MPI_DEBUG = os.getenv('BUFR_MPI_DEBUG') == '1'
+if MPI_DEBUG:
+    faulthandler.enable(file=sys.stderr, all_threads=True)
+    print(
+        'BUFR_MPI_DEBUG '
+        f"rank={os.getenv('SLURM_PROCID', 'unknown')} phase=python_start",
+        file=sys.stderr,
+        flush=True,
+    )
+
 import bufr
+from bufr.obs_builder import gather_and_encode, get_comm, initialize_mpi
 from bufr.bufr_python.encoders import *
 from bufr.encoders.netcdf import Encoder as netcdfEncoder 
 from wxflow import Logger
@@ -15,6 +28,14 @@ import numpy.ma as ma
 # Get log level from the environment variable, default to 'INFO it not set
 log_level = os.getenv('LOG_LEVEL', 'INFO')
 logger = Logger('BUFR_atms.py', level=log_level, colored_log=False)
+
+def _mpi_debug(comm, phase):
+    if MPI_DEBUG:
+        print(
+            f'BUFR_MPI_DEBUG rank={comm.rank()} phase={phase}',
+            file=sys.stderr,
+            flush=True,
+        )
 
 def logging(comm, level, message):
     """
@@ -139,7 +160,10 @@ def _make_obs(comm, input_path, mapping_path, cycle_time):
 
     # Get container from mapping file first
     logging(comm, 'INFO', 'Get container from bufr')
+    _mpi_debug(comm, 'parse_start')
     container = bufr.Parser(input_path, mapping_path).parse(comm)
+    _mpi_debug(comm, 'parse_done')
+    _mpi_debug(comm, 'derive_start')
 
     logging(comm, 'DEBUG', f'container list (original): {container.list()}')
 
@@ -176,6 +200,8 @@ def _make_obs(comm, input_path, mapping_path, cycle_time):
         # timeOffset to the same category instead of the default __MAIN__.
         container.add('variables/timeOffset', time_diff, paths, cat)
 
+    _mpi_debug(comm, 'derive_done')
+
     # Check
     logging(comm, 'DEBUG', f'container list (updated): {container.list()}')
     logging(comm, 'DEBUG', f'all_sub_categories {container.all_sub_categories()}')
@@ -184,7 +210,7 @@ def _make_obs(comm, input_path, mapping_path, cycle_time):
 
 def create_obs_group(input_path, mapping_path, category, env, cycle_time=None):
 
-    comm = bufr.mpi.Comm(env["comm_name"])
+    comm = get_comm(env["comm_name"])
 
     description = _make_description(mapping_path, update=True)
 
@@ -223,16 +249,27 @@ def create_obs_group(input_path, mapping_path, category, env, cycle_time=None):
 
 def create_obs_file(input_path, mapping_path, output_path, cycle_time):
 
-    comm = bufr.mpi.Comm("world")
+    comm = get_comm()
     cycle_time = _get_cycle_time(cycle_time=cycle_time)
     container = _make_obs(comm, input_path, mapping_path, cycle_time)
-    container.gather(comm)
 
     description = _make_description(mapping_path, update=True)
 
     # Encode the data
-    if comm.rank() == 0:
-        netcdfEncoder(description).encode(container, output_path) 
+    _mpi_debug(comm, 'gather_start')
+
+    def encode(gathered):
+        _mpi_debug(comm, 'encode_start')
+        data = netcdfEncoder(description).encode(gathered, output_path)
+        _mpi_debug(comm, 'encode_done')
+        return data
+
+    gather_and_encode(
+        container,
+        comm,
+        encode,
+    )
+    _mpi_debug(comm, 'gather_encode_done')
 
     logging(comm, 'INFO', f'Return the encoded data')
 
@@ -241,8 +278,15 @@ if __name__ == '__main__':
 
     start_time = time.time()
 
-    bufr.mpi.App(sys.argv)
-    comm = bufr.mpi.Comm("world")
+    if MPI_DEBUG:
+        print(
+            f"BUFR_MPI_DEBUG rank={os.getenv('SLURM_PROCID', 'unknown')} "
+            'phase=mpi_init_start',
+            file=sys.stderr,
+            flush=True,
+        )
+    comm = initialize_mpi(sys.argv)
+    _mpi_debug(comm, 'mpi_init_done')
 
     # Required input arguments as positional arguments
     parser = argparse.ArgumentParser(description="Convert BUFR to NetCDF using a mapping file.")

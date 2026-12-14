@@ -2,6 +2,7 @@
 import os
 import sys
 import bufr
+from bufr.obs_builder import gather_and_encode, get_comm, initialize_mpi
 import numpy as np
 import calendar
 import time
@@ -422,12 +423,10 @@ def _make_obs(comm, input_path, mapping_path, cycle_time):
     container.add('variables/windSpeedAt10MQM', wspd_qm, paths)
 
     # Add new Obs Type:
-    is_uas = (sID == "KUAS")
-    obstype = np.where(is_uas, 238, 236).astype(np.int32)
+    obstype = np.full(uob.shape[0], np.int32(236))
     container.add('variables/obstype_uwind', obstype, paths)
     container.add('variables/obstype_vwind', obstype, paths)
-
-    obstype = np.where(is_uas, 138, 136).astype(np.int32)
+    obstype = np.full(tob.shape[0], np.int32(136))
     container.add('variables/obstype_t', obstype, paths)
     container.add('variables/obstype_q', obstype, paths)
     obstype = np.full(uob.shape[0], np.int32(213))
@@ -440,24 +439,25 @@ def _make_obs(comm, input_path, mapping_path, cycle_time):
 
 def create_obs_file(input_path, mapping_path, output_path, cycle_time):
 
-    comm = bufr.mpi.Comm("world")
+    comm = get_comm()
     
     container = _make_obs(comm, input_path, mapping_path, cycle_time)
-    container.gather(comm)
     description = get_description(mapping_path, update=True)    
 
     # Encode the data
-    if comm.rank() == 0:
-        netcdf.Encoder(description).encode(container, output_path)
+    gather_and_encode(
+        container,
+        comm,
+        lambda gathered: netcdf.Encoder(description).encode(gathered, output_path),
+    )
 
     logging(comm, 'INFO', f'Return the encoded data')
 
 
 if __name__ == '__main__':
 
-    bufr.mpi.App(sys.argv)
+    comm = initialize_mpi(sys.argv)
     start_time = time.time()
-    comm = bufr.mpi.Comm("world")
 
     parser = argparse.ArgumentParser()
     parser.add_argument('input', type=str, help='Input bufr file')

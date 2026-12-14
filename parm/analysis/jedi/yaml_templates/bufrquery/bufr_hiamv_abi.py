@@ -5,6 +5,7 @@ import argparse
 import time
 import numpy as np
 import bufr
+from bufr.obs_builder import gather_and_encode, get_comm, initialize_mpi
 from bufr.bufr_python.encoders import *
 from bufr.encoders.netcdf import Encoder as netcdfEncoder
 from bufr.obs_builder import add_main_functions, map_path, add_dummy_variable
@@ -249,7 +250,7 @@ def _make_obs(comm, input_path, mapping_path):
 
 
 def create_obs_group(input_path, mapping_path, category, env):
-    comm = bufr.mpi.Comm(env["comm_name"])
+    comm = get_comm(env["comm_name"])
     description = _make_description(mapping_path, update=True)
 
     logging(comm, 'DEBUG', f'Check if bufr.DataCache exists? {bufr.DataCache.has(input_path, mapping_path)}')
@@ -281,14 +282,16 @@ def create_obs_group(input_path, mapping_path, category, env):
 
 
 def create_obs_file(input_path, mapping_path, output_path):
-    comm = bufr.mpi.Comm("world")
+    comm = get_comm()
     container = _make_obs(comm, input_path, mapping_path)
 
-    container.gather(comm)
     description = _make_description(mapping_path, update=True)
 
-    if comm.rank() == 0:
-        netcdfEncoder(description).encode(container, output_path)
+    gather_and_encode(
+        container,
+        comm,
+        lambda gathered: netcdfEncoder(description).encode(gathered, output_path),
+    )
 
     logging(comm, 'INFO', f'Return the encoded data')
 
@@ -297,8 +300,7 @@ if __name__ == '__main__':
 
     start_time = time.time()
 
-    bufr.mpi.App(sys.argv)
-    comm = bufr.mpi.Comm("world")
+    comm = initialize_mpi(sys.argv)
 
     parser = argparse.ArgumentParser(description="Convert BUFR to NetCDF using a mapping file.")
     parser.add_argument('input', type=str, help='Input BUFR file')

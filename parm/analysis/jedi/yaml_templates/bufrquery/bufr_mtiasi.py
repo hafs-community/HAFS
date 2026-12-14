@@ -5,6 +5,7 @@ import argparse
 import time
 import calendar
 import bufr
+from bufr.obs_builder import gather_and_encode, get_comm, initialize_mpi
 from bufr.bufr_python.encoders import *
 from bufr.encoders.netcdf import Encoder as netcdfEncoder
 from wxflow import Logger
@@ -167,7 +168,7 @@ def _make_obs(comm, input_path, mapping_path, cycle_time):
 
 def create_obs_group(input_path, mapping_path, category, env, cycle_time=None):
 
-    comm = bufr.mpi.Comm(env["comm_name"])
+    comm = get_comm(env["comm_name"])
 
     description = _make_description(mapping_path, update=True)
 
@@ -207,16 +208,18 @@ def create_obs_group(input_path, mapping_path, category, env, cycle_time=None):
 
 def create_obs_file(input_path, mapping_path, output_path, cycle_time):
 
-    comm = bufr.mpi.Comm("world")
+    comm = get_comm()
     cycle_time = _get_cycle_time(cycle_time=cycle_time)
     container = _make_obs(comm, input_path, mapping_path, cycle_time)
-    container.gather(comm)
 
     description = _make_description(mapping_path, update=True)
 
     # Encode the data
-    if comm.rank() == 0:
-        netcdfEncoder(description).encode(container, output_path)
+    gather_and_encode(
+        container,
+        comm,
+        lambda gathered: netcdfEncoder(description).encode(gathered, output_path),
+    )
 
     logging(comm, 'INFO', f'Return the encoded data')
 
@@ -225,8 +228,7 @@ if __name__ == '__main__':
 
     start_time = time.time()
 
-    bufr.mpi.App(sys.argv)
-    comm = bufr.mpi.Comm("world")
+    comm = initialize_mpi(sys.argv)
 
     # Required input arguments as positional arguments
     parser = argparse.ArgumentParser(description="Convert BUFR to NetCDF using a mapping file.")

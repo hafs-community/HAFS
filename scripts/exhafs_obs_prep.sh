@@ -416,8 +416,8 @@ if [ ${ANALYSIS_MODEL^^} = JEDI ]; then
   mkdir -p jedi_ioda
   cd jedi_ioda
 ########## Prepare executables & bufr files #######################
-  convtypes="amv_abi amv_seviri hiamv_abi vadwnd air_amdar land_synop sea_ship air_raob osw_ascat drpsnd tdr hdob gnssro tcp nexrad saldrn"
-  convbufrs="satwnd satwnd satwhr prepbufr prepbufr prepbufr prepbufr prepbufr prepbufr drpsnd tldplr hdobbufr gnssro tcvital nexrad saldrn"
+  convtypes="amv_abi amv_seviri hiamv_abi vadwnd air_amdar land_synop sea_ship air_raob osw_ascat drpsnd tdr hdob gnssro tcp nexrad"
+  convbufrs="satwnd satwnd satwhr prepbufr prepbufr prepbufr prepbufr prepbufr prepbufr drpsnd tldplr hdobbufr gnssro tcvital nexrad"
   sattypes="atms amsua iasi abi cris-fsr mhs" #ssmis 
   satbufrs="atms 1bamua mtiasi gsrcsr crisf4 1bmhs" #ssmisu 
   radtypes="atms_n20 atms_n21 atms_npp amsua_n18 amsua_n19 amsua_metop-b amsua_metop-c iasi_metop-b iasi_metop-c abi_g16 abi_g18 cris-fsr_npp cris-fsr_n20 cris-fsr_n21 mhs_n18 mhs_n19 mhs_metop-b mhs_metop-c" #ssmis_f17 
@@ -456,9 +456,6 @@ if [ ${ANALYSIS_MODEL^^} = JEDI ]; then
   fi
   if [[ -s ${COMINobs}/gfs.$PDY/$cyc/${atmos}/gfs.t${cyc}z.satwhr.tm00.bufr_d ]]; then
     ${NCP} -p ${COMINobs}/gfs.$PDY/$cyc/${atmos}/gfs.t${cyc}z.satwhr.tm00.bufr_d gfs.t${cyc}z.satwhr.bufr_d
-  fi
-  if [[ -s ${COMINobs}/gfs.$PDY/$cyc/${atmos}/gfs.t${cyc}z.saldrn.tm00.bufr_d ]]; then
-    ${NCP} -p ${COMINobs}/gfs.$PDY/$cyc/${atmos}/gfs.t${cyc}z.saldrn.tm00.bufr_d gfs.t${cyc}z.saldrn.bufr_d
   fi
   if [[ ${use_bufr_nr:-no} = "yes" ]]; then
     if [[ -s ${COMINobs}/gfs.$PDY/$cyc/${atmos}/gfs.t${cyc}z.gpsro.tm00.bufr_d.nr ]]; then
@@ -518,7 +515,24 @@ if [ ${ANALYSIS_MODEL^^} = JEDI ]; then
       elif [[ "${file}" = "cris-fsr" ]]; then
        ${APRUNTMP} python bufr_${bufr}.py --input gfs.t${cyc}z.${bufr}.bufr_d --output output/hafs.t${cyc}z.radiance_${file}_{splits/satId}.nc --cycle-time ${CDATE}>& log_${file}
       elif [[ "${file}" = "atms" ]] || [[ "${file}" = "iasi" ]] || [[ "${file}" = "mhs" ]]; then
-       ${APRUNTMP} python bufr_${bufr}.py gfs.t${cyc}z.${bufr}.bufr_d bufr_${bufr}_mapping.yaml output/hafs.t${cyc}z.radiance_${file}_{splits/satId}.nc ${CDATE} >& log_${file}
+#       ${APRUNTMP} python bufr_${bufr}.py gfs.t${cyc}z.${bufr}.bufr_d bufr_${bufr}_mapping.yaml output/hafs.t${cyc}z.radiance_${file}_{splits/satId}.nc ${CDATE} >& log_${file}
+  srun -l -n4 --ntasks-per-node=4 --cpus-per-task=4 \
+  --cpu-bind=verbose,cores --distribution=block:block \
+  python -u -X faulthandler -c '
+import sys, bufr
+print("before App", flush=True)
+app = bufr.mpi.App(sys.argv)
+print("after App", flush=True)
+print("before Comm", flush=True)
+comm = bufr.mpi.Comm("world")
+print("after Comm", flush=True)
+print("before rank", flush=True)
+rank = comm.rank()
+print(f"after rank: {rank}", flush=True)
+print("before size", flush=True)
+size = comm.size()
+print(f"after size: {size}", flush=True)
+'  bufr_${bufr}.py gfs.t${cyc}z.${bufr}.bufr_d bufr_${bufr}_mapping.yaml output/hafs.t${cyc}z.radiance_${file}_{splits/satId}.nc ${CDATE} >& log_${file}
       elif [[ -s bufr_${bufr}_mapping.yaml ]]; then
        ${APRUNTMP} python bufr_${bufr}.py gfs.t${cyc}z.${bufr}.bufr_d bufr_${bufr}_mapping.yaml output/hafs.t${cyc}z.radiance_${file}_{splits/satId}.nc >& log_${file}
       fi
@@ -629,27 +643,29 @@ if [ ${ANALYSIS_MODEL^^} = JEDI ]; then
         fi
       elif [[ "${bufr}" = "tldplr" ]]; then
         ${APRUNTMP} python bufr_${file}.py gfs.t${cyc}z.${bufr}.bufr_d bufr_${file}_mapping.yaml output/hafs.t${cyc}z.conventional_radar_${file}.nc ${CDATE} >& log_${file}
-      elif [[ "${bufr}" = "hdobbufr" ]] || [[ "${bufr}" = "drpsnd" ]] || [[ "${bufr}" = "saldrn" ]]; then
+      elif [[ "${bufr}" = "hdobbufr" ]] || [[ "${bufr}" = "drpsnd" ]]; then
         python bufr_${file}.py gfs.t${cyc}z.${bufr}.bufr_d bufr_${file}_mapping.yaml output/hafs.t${cyc}z.conventional_air_${file}.nc ${CDATE} >& log_${file}
       elif [[ "${bufr}" = "satwnd" ]]; then
         ${APRUNTMP} python bufr_${file}.py --input="gfs.t${cyc}z.${bufr}.bufr_d" --output="output/hafs.t${cyc}z.retrieval_${file}_{splits/satId}.nc">& log_${file}
       fi
     elif [ -s gfs.t${cyc}z.${bufr} ]; then
       if [[ "${bufr}" = "tcvital" ]]; then
-        atcf_f06=${COMOLD}/${old_out_prefix}.${RUN,,}.trak.atcfunix.f006
-        if [ -f "${atcf_f06}" ] && [ ${RUN_ATM_VI_FGAT} = "NO" ]; then
-          echo "ATCF 06 File exists: $atcf_f06. Using lat/lon from ATCF to replace the tcvital lat/lon in IODA."
-          python bufr_${file}.py "gfs.t${cyc}z.${bufr}" "output/hafs.t${cyc}z.conventional_${file}.nc" --atcf_file ${atcf_f06} --domain_file ${GEO_PATH} >& log_${file}
-        else
-          python bufr_${file}.py "gfs.t${cyc}z.${bufr}" "output/hafs.t${cyc}z.conventional_${file}.nc" --domain_file ${GEO_PATH} >& log_${file}
-        fi
+	# check previous cycle COM direcotry atcf.f06 exists
+	atcf_f06=${COMhafs%/*/*}/${CDATEprior}/${STORMID^^}/${STORMID,,}.${CDATEprior}.hfsa.trak.atcfunix.f006
+	if [ -f "${atcf_f06}" ] && [ ${RUN_ATM_VI_FGAT} = "NO" ]; then
+	    echo "ATCF 06 File exists: $atcf_f06. Using lat/lon from ATCF to replace the tcvital lat/lon in IODA"
+            python bufr_${file}.py "gfs.t${cyc}z.${bufr}" "output/hafs.t${cyc}z.conventional_${file}.nc" --atcf_file ${atcf_f06} --domain_file ${GEO_PATH} >& log_${file}
+	else
+	    echo "ATCF 06 File does not exist, exporting TcVital info into IODA"
+            python bufr_${file}.py "gfs.t${cyc}z.${bufr}" "output/hafs.t${cyc}z.conventional_${file}.nc" --domain_file ${GEO_PATH} >& log_${file}
+	fi
       fi
     elif [ -s gfs.t${cyc}z.${bufr}.bufr ]; then
       if  [[ "${bufr}" = "nexrad" ]]; then	
         mkdir -p nexrad_superob
         cd nexrad_superob || exit 1
         ${NLN} ../gfs.t${cyc}z.${bufr}.bufr ./l2rwbufr
-        ${NLN} ${GEO_PATH} ./C512_oro_data.tile8.nc
+	${NLN} ${GEO_PATH} ./C512_oro_data.tile8.nc
         ${NCP} -p ${PARMhafs}/obs_prep/nexrad_so.nml.tmp ./
         # set the cycling time
         sed -e "s/_CYCTIME_/${CDATE}/g" \

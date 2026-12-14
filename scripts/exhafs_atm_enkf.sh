@@ -5,10 +5,14 @@
 # Abstract:
 #   This script conducts the HAFS atmospheric enkf update for ensemble members
 #   through JEDI, and generate analysis diagnoses (if desired).
+#   ENKF_DIAG=YES writes the obs diag files (hofx/diag_*) and stores them in
+#   the EnKFana radstat/cnvstat tarballs; ENKF_DIAG_POSTERIOR=YES adds the
+#   posterior observer (oman); radiance diags need ENKF_DIAG_RADIANCE=YES (slow);
+#   ENKF_DIAG_MULTIFILE=YES (default) writes one diag file per io-pool task.
 ################################################################################
 set -x -o pipefail
 
-export USE_CFP=${USE_CFP:NO}
+export USE_CFP=${USE_CFP:-NO}
 
 CDATE=${CDATE:-${YMDH}}
 yr=$(echo $CDATE | cut -c1-4)
@@ -44,8 +48,6 @@ MIN_LON=$(echo "$cenlon - ${dlon_cutoff:-180}" | bc) #Domain cut for DA efficien
 MAX_LON=$(echo "$cenlon + ${dlon_cutoff:-180}" | bc)
 MIN_LAT=$(echo "$cenlat - ${dlat_cutoff:-90}" | bc)
 MAX_LAT=$(echo "$cenlat + ${dlat_cutoff:-90}" | bc)
-DATOOL=${DATOOL:-${EXEChafs}/hafs_tools_datool.x}
-MERGE_CMD="${APRUNS} ${DATOOL} remap"
 TOTAL_TASKS_tmp=60 #${TOTAL_TASKS}
 
 export PARMjedi=${PARMjedi:-${PARMhafs}/analysis/jedi}
@@ -437,7 +439,28 @@ done
 python run_jedi.py
 export err=$?; err_chk
 
-sed -i '/obsdataout:/{N;N;N;N;N;d}' jedi.yaml #Removing the obsdataout for speedup
+# EnKF obs diag files hofx/diag_<obstype>_t<HH>z.nc (off by default: speed)
+ENKF_DIAG=${ENKF_DIAG:-NO}                      # YES: write the prior diag files
+ENKF_DIAG_POSTERIOR=${ENKF_DIAG_POSTERIOR:-NO}  # YES: also the posterior H(x) (oman)
+ENKF_DIAG_RADIANCE=${ENKF_DIAG_RADIANCE:-NO}    # YES: radiance diags too (very slow)
+ENKF_DIAG_MULTIFILE=${ENKF_DIAG_MULTIFILE:-YES} # YES: one diag file per io-pool task
+if [ "${ENKF_DIAG}" != YES ]; then
+  sed -i '/obsdataout:/{N;N;N;N;N;d}' jedi.yaml #Removing the obsdataout for speedup
+else
+  # Each diag file holds ~620 H(x) groups (40 members plus the 13x40 GETKF modulated
+  # members hofxm0_*); radiance files take >1 h each to write, so skip them by default.
+  if [ "${ENKF_DIAG_RADIANCE}" != YES ]; then
+    sed -i '/obsdataout:/{N;N;N;N;N;/obsfile: hofx\/diag_radiance_/d}' jedi.yaml
+  fi
+  # One file per io-pool task (diag_<obstype>_t<HH>z_NNNN.nc) instead of a parallel-HDF5
+  # write of one shared file, which is very slow with ~620 groups per file
+  if [ "${ENKF_DIAG_MULTIFILE}" = YES ]; then
+    sed -i 's/write multiple files: false/write multiple files: true/' jedi.yaml
+  fi
+  if [ "${ENKF_DIAG_POSTERIOR}" = YES ]; then
+    sed -i 's/do posterior observer: false/do posterior observer: true/' jedi.yaml
+  fi
+fi
 
 #-------------------------------------------------------------------
 # Link the executable and run the analysis
@@ -449,16 +472,56 @@ export err=$?; err_chk
 rm jedi.out.*
 cat ./jedi.out > ${DASOUT}
 
+# Postprocess each member independently. The serial ua_update_u action
+# must be called directly under CFP/mpiserial (no nested MPI launcher).
+export DATOOL_PY_DIR=${DATOOL_PY_DIR:-${HOMEhafs}/sorc/hafs_tools.fd/sorc}
+export DATOOL_PY=${DATOOL_PY:-"python -u -m hafs_datool_py"}
+export PYTHONPATH=${DATOOL_PY_DIR}${PYTHONPATH:+:${PYTHONPATH}}
+export NCKS=${NCKS:-ncks}
+export OMP_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
 process_member() {
   memout="$1"
   echo "[${memout}] Processing"
-  mkdir -p ${RESTARTens_anl}/${memout}
+  mkdir -p ${RESTARTens_anl}/${memout} || return 1
   ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.coupler.res ${RESTARTens_anl}/${memout}/${FV3_CPLR_ENS_FILE} || return 1
-  ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.fv_core.res.nc ${RESTARTens_anl}/${memout}/${FV3_CORE_ENS_FILE} || return 1
+
+  # Regenerate FV3 D-grid winds from the JEDI A-grid analysis.
+  local core_in="${DATA}/output/${memout}/${PDY}.${cyc}0000.fv_core.res.nc"
+  local core_out="${RESTARTens_anl}/${memout}/${FV3_CORE_ENS_FILE}"
+  local core_tmp="${core_out}.tmp"
+  local grid="${COMOLD}/${old_out_prefix}.RESTART_ens/${memout}/grid_spec.nc"
+  local log="${DATA}/log_datool_${memout}"
+  local header
+
+  rm -f "${core_tmp}" || return 1
+
+  ${DATOOL_PY} ua_update_u \
+    --in_grid "${grid}" \
+    --in_file "${core_in}" \
+    --out_file "${core_tmp}" \
+    > "${log}" 2>&1 || return 1
+
+  # Verify that all required wind variables exist.
+  header=$(ncdump -h "${core_tmp}") || return 1
+  for wind in u v ua va; do
+    grep -Eq "^[[:space:]]*(float|double)[[:space:]]+${wind}[[:space:]]*\(" <<< "${header}" || return 1
+  done
+  mv -f "${core_tmp}" "${core_out}" || return 1
+
   ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.fv_tracer.res.nc ${RESTARTens_anl}/${memout}/${FV3_TRCR_ENS_FILE} || return 1
+
+  # Restore background SGS TKE, as in exhafs_atm_analysis.sh.
+  "${NCKS}" -A -C -v sgs_tke \
+    "${COMOLD}/${old_out_prefix}.RESTART_ens/${memout}/${FV3_TRCR_ENS_FILE}" \
+    "${RESTARTens_anl}/${memout}/${FV3_TRCR_ENS_FILE}" || return 1
+
   ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.fv_srf_wnd.res.nc ${RESTARTens_anl}/${memout}/${FV3_SFCW_ENS_FILE} || return 1
   ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.sfc_data.nc ${RESTARTens_anl}/${memout}/analysis.${FV3_SFCD_ENS_FILE} || return 1
   ${NCP} ${COMOLD}/${old_out_prefix}.RESTART_ens/${memout}/${FV3_SFCD_ENS_FILE} ${RESTARTens_anl}/${memout}/${FV3_SFCD_ENS_FILE} || return 1
+
+  touch "${DATA}/.enkf_member_${memout}.done" || return 1
   echo "[${memout}] Done"
 }
 
@@ -471,6 +534,7 @@ export FV3_CPLR_ENS_FILE FV3_CORE_ENS_FILE FV3_TRCR_ENS_FILE FV3_SFCW_ENS_FILE F
 rm -f cmdfile
 for mem in $(seq 1 ${n_ens_fv3sar}); do
   memout=$(printf "mem%03d" "$mem")
+  rm -f "${DATA}/.enkf_member_${memout}.done"
   echo "bash -c 'process_member ${memout}'" >> cmdfile
 done
 chmod +x cmdfile
@@ -480,4 +544,43 @@ if [ $USE_CFP = "YES" ]; then
   $APRUNCFP -n $ncmd_max cfp ./cmdfile
 else
   ${APRUNC} ${MPISERIAL} -m cmdfile
+fi
+
+export err=$?; err_chk
+# Do not allow recenter to start with incomplete member postprocessing.
+for mem in $(seq 1 ${n_ens_fv3sar}); do
+  memout=$(printf "mem%03d" "$mem")
+  if [ ! -f "${DATA}/.enkf_member_${memout}.done" ]; then
+    echo "FATAL ERROR: EnKF restart preparation failed for ${memout}"
+    exit 1
+  fi
+done
+
+# Store the obs diag files (after the members, so they never hold up the analysis):
+# radiance in RADSTAT, the others in CNVSTAT. The diag files are sparse (GBs apparent,
+# MBs of data), and tar --sparse writes corrupt archives for them on Lustre (tar 1.34).
+# So each file is first rewritten dense with nccopy (lossless, ~2 s per file, run in
+# parallel), and the dense copies are tarred without --sparse, keeping the hofx/ names.
+if [ "${ENKF_DIAG}" = YES ]; then
+  rm -rf diag_dense; mkdir -p diag_dense/hofx
+  ls hofx/diag_*_t${cyc}z*.nc 2>/dev/null | \
+    xargs -r -P ${ENKF_DIAG_NPROC:-48} -I{} sh -c \
+    'nccopy -k nc4 {} diag_dense/{} 2>/dev/null || { echo "WARNING: nccopy failed for {}, copying it"; cp {} diag_dense/{}; }'
+  for stat in rad cnv; do
+    if [ ${stat} = rad ]; then
+      types=${radtypes}; tarfile=${RADSTAT}
+    else
+      types=${convtypes}; tarfile=${CNVSTAT}
+    fi
+    files=""
+    for file in ${types}; do
+      for file0 in diag_dense/hofx/diag_${file}_t${cyc}z*.nc; do
+        [ -e "${file0}" ] && files="${files} ${file0#diag_dense/}"
+      done
+    done
+    if [ -n "${files}" ]; then
+      rm -f "${tarfile}"
+      tar -cvf "${tarfile}" -C diag_dense ${files}
+    fi
+  done
 fi

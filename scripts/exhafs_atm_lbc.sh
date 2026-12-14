@@ -128,8 +128,19 @@ ${RLN} ${GRID_intercom}/${CASE}/* ./
 
 cd ${DATA_BC}
 
+# Ensemble members: the GDAS ensemble (enkfgdas) only has forecasts to f009.
+# Beyond ENS_LBC_MAXHR (default 9 h) use the deterministic GFS 0.25-degree
+# grib2 a+b files instead (the same boundaries for every member). Tracers that
+# the grib2 files lack are set to zero at the boundary by FV3 (fv_regional_bc).
+# Added 2026-11-29 to allow NHRS_ENS > 9 (24-h ensemble forecasts for EFSO).
+bctype_fhr=${bctype}
+if [ ${ENSDA} = YES ] && [ ${FHR} -gt ${ENS_LBC_MAXHR:-9} ]; then
+  bctype_fhr=${bctype_ens_ext:-gfsgrib2ab_0p25}
+  echo "INFO: ensemble LBC f${FHR3} is beyond enkfgdas range (f${ENS_LBC_MAXHR:-9}); using ${bctype_fhr}"
+fi
+
 # Use gfs netcdf files
-if [ $bctype = "gfsnetcdf" ]; then
+if [ $bctype_fhr = "gfsnetcdf" ]; then
  if [ $GFSVER = "PROD2021" ]; then
   if [ ${ENSDA} = YES ]; then
     INIDIR=${COMINgdas}/enkfgdas.${PDY}/${cyc}/atmos/mem${ENSID}
@@ -161,7 +172,7 @@ if [ $bctype = "gfsnetcdf" ]; then
   tracers='"sphum","liq_wat","o3mr","ice_wat","rainwat","snowwat","graupel"'
   tracers_input='"spfh","clwmr","o3mr","icmr","rwmr","snmr","grle"'
 # Use gfs master grib2 files
-elif [ $bctype = "gfsgrib2_master" ]; then
+elif [ $bctype_fhr = "gfsgrib2_master" ]; then
  if [ $GFSVER = "PROD2021" ]; then
   INIDIR=${COMINgfs}/gfs.$PDY/$cyc/atmos
   atm_files_input_grid=gfs.t${cyc}z.master.pgrb2f${FHR3}
@@ -180,7 +191,7 @@ elif [ $bctype = "gfsgrib2_master" ]; then
   tracers='"sphum","liq_wat","o3mr"'
   tracers_input='"spfh","clwmr","o3mr"'
 # Use gfs 0.25 degree grib2 files
-elif [ $bctype = "gfsgrib2_0p25" ]; then
+elif [ $bctype_fhr = "gfsgrib2_0p25" ]; then
  if [ $GFSVER = "PROD2021" ]; then
   INIDIR=${COMINgfs}/gfs.$PDY/$cyc/atmos
   atm_files_input_grid=gfs.t${cyc}z.pgrb2.0p25.f${FHR3}
@@ -199,7 +210,7 @@ elif [ $bctype = "gfsgrib2_0p25" ]; then
   tracers='"sphum","liq_wat","o3mr"'
   tracers_input='"spfh","clwmr","o3mr"'
 # Use gfs 0.25 degree grib2 a and b files
-elif [ $bctype = "gfsgrib2ab_0p25" ]; then
+elif [ $bctype_fhr = "gfsgrib2ab_0p25" ]; then
  if [ $GFSVER = "PROD2021" ]; then
   INIDIR=${COMINgfs}/gfs.$PDY/$cyc/atmos
   atm_files_input_grid=gfs.t${cyc}z.pgrb2.0p25.f${FHR3}
@@ -222,7 +233,7 @@ elif [ $bctype = "gfsgrib2ab_0p25" ]; then
   tracers='"sphum","liq_wat","o3mr"'
   tracers_input='"spfh","clwmr","o3mr"'
 # Use gfs 0.50 degree grib2 files
-elif [ $bctype = "gfsgrib2_0p50" ]; then
+elif [ $bctype_fhr = "gfsgrib2_0p50" ]; then
  if [ $GFSVER = "PROD2021" ]; then
   INIDIR=${COMINgfs}/gfs.$PDY/$cyc/atmos
   atm_files_input_grid=gfs.t${cyc}z.pgrb2.0p50.f${FHR3}
@@ -241,7 +252,7 @@ elif [ $bctype = "gfsgrib2_0p50" ]; then
   tracers='"sphum","liq_wat","o3mr"'
   tracers_input='"spfh","clwmr","o3mr"'
 # Use gfs 1.00 degree grib2 files
-elif [ $bctype = "gfsgrib2_1p00" ]; then
+elif [ $bctype_fhr = "gfsgrib2_1p00" ]; then
  if [ $GFSVER = "PROD2021" ]; then
   INIDIR=${COMINgfs}/gfs.$PDY/$cyc/atmos
   atm_files_input_grid=gfs.t${cyc}z.pgrb2.1p00.f${FHR3}
@@ -289,7 +300,7 @@ while [ $n -le ${MAX_WAIT_TIME} ]; do
 done
 
 # Check and wait for the pgrb2b input data if needed.
-if [ $input_type = "grib2" ] && [ $bctype = gfsgrib2ab_0p25 ]; then
+if [ $input_type = "grib2" ] && [ $bctype_fhr = gfsgrib2ab_0p25 ]; then
 
 MAX_WAIT_TIME=${MAX_WAIT_TIME:-900}
 n=0
@@ -316,7 +327,7 @@ done
 fi
 
 if [ $input_type = "grib2" ]; then
-  if [ $bctype = gfsgrib2ab_0p25 ]; then
+  if [ $bctype_fhr = gfsgrib2ab_0p25 ]; then
     cat ${INIDIR}/${griba_file_input_grid} ${INIDIR}/${gribb_file_input_grid} \
         > ./${grib2_file_input_grid}_tmp
     ${WGRIB2} ${grib2_file_input_grid}_tmp -submsg 1 | ${USHhafs}/hafs_grib2_unique.pl \

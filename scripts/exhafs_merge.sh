@@ -14,6 +14,11 @@
 #   04/20/2024: Improve error handling and stdout/stderr redirection for HAFSv2
 #   07/12/2024: Add 3DIAU related capabilities for HAFS regional configuration
 #   12/16/2024: Add Fourier wave-number filtering capabilities for DA increments
+#   11/04/2026: vortexreplace with the Python hafs_datool package
+#               (sorc/hafs_tools.fd/sorc/hafs_datool_py, MPI): one call per merge
+#               step for all files
+#   11/27/2026: hafs_datool_py v2.1 for all hafs_datool calls: vortexreplace,
+#               remap (domainmerge) and fftw_iau; no hafs_tools_datool.x
 # Condition codes:
 #   == 0 : success
 #   != 0 : fatal error encounted
@@ -24,7 +29,10 @@ FGAT_MODEL=${FGAT_MODEL:-gfs}
 FGAT_HR=${FGAT_HR:-00}
 
 MPISERIAL=${MPISERIAL:-${EXEChafs}/hafs_tools_mpiserial.x}
-DATOOL=${DATOOL:-${EXEChafs}/hafs_tools_datool.x}
+# Python hafs_datool package (MPI): vortexreplace, remap and fftw_iau
+DATOOL_PY_DIR=${DATOOL_PY_DIR:-${HOMEhafs}/sorc/hafs_tools.fd/sorc}
+DATOOL_PY=${DATOOL_PY:-"python -u -m hafs_datool_py"}
+export PYTHONPATH=${DATOOL_PY_DIR}${PYTHONPATH:+:${PYTHONPATH}}
 SENDCOM=${SENDCOM:-YES}
 
 CDATE=${CDATE:-$YMDH}
@@ -146,13 +154,24 @@ else
   tcvital=${WORKhafs}/intercom/launch/tmpvit
 fi
 if [ ${merge_method} = vortexreplace ]; then
-  MERGE_CMD="${APRUNO} ${DATOOL} vortexreplace --tcvital=${tcvital} --infile_date=${ymd}.${hh}0000 --vortexradius=650:700"
+  merge_tool="vortexreplace --tcvital ${tcvital} --vortexradius 650:700"
 elif [ ${merge_method} = domainmerge ]; then
-  MERGE_CMD="${APRUNO} ${DATOOL} remap"
+  merge_tool="remap"
 else
   echo "FATAL ERROR: unsupported merge_method: ${merge_method}"
   exit 1
 fi
+
+# The loops below check the files of each step, then merge_py merges tile
+# in_tile of in_dir into tile out_tile of out_dir for all their files in one
+# MPI call (vortexreplace: the storm area; remap: the whole source domain)
+merge_files="fv_core.res fv_tracer.res fv_srf_wnd.res"
+merge_py() {  # log_name in_dir in_tile out_dir out_tile
+  ${APRUNC} ${DATOOL_PY} ${merge_tool} --in_date ${ymd}${hh} \
+    --in_dir $2 --in_tile $3 --out_dir $4 --out_tile $5 \
+    --in_file ${merge_files} 2>&1 | tee ./$1.log
+  export err=$?; err_chk
+}
 
 # Regional single domain configuration
 if [[ $nest_grids -eq 1 ]]; then
@@ -173,13 +192,8 @@ for var in fv_core.res fv_tracer.res fv_srf_wnd.res ; do
     echo "FATAL ERROR: Missing in/out_grid or in/out_file"
     exit 1
   fi
-  ${MERGE_CMD} \
-    --in_grid=${in_grid} \
-    --out_grid=${out_grid} \
-    --in_file=${in_file} \
-    --out_file=${out_file} 2>&1 | tee ./merge_regional_${var}.log
-  export err=$?; err_chk
 done
+merge_py merge_regional_py ${RESTARTsrc} 1 ${RESTARTmrg} 1
 
 # Regional with one nest configuration
 # The following steps are needed
@@ -226,13 +240,8 @@ for var in fv_core.res fv_tracer.res fv_srf_wnd.res; do
     echo "FATAL ERROR: Missing in/out_grid or in/out_file"
     exit 1
   fi
-  ${MERGE_CMD} \
-    --in_grid=${in_grid} \
-    --out_grid=${out_grid} \
-    --in_file=${in_file} \
-    --out_file=${out_file} 2>&1 | tee ./merge_analysis_step1_${var}.log
-  export err=$?; err_chk
 done
+merge_py merge_analysis_step1_py ${RESTARTtmp} 2 ${RESTARTtmp} 1
 
 elif [ ${MERGE_TYPE} = init ]; then
 
@@ -252,13 +261,8 @@ for var in fv_core.res fv_tracer.res fv_srf_wnd.res ; do
     echo "FATAL ERROR: Missing in/out_grid or in/out_file"
     exit 1
   fi
-  ${MERGE_CMD} \
-    --in_grid=${in_grid} \
-    --out_grid=${out_grid} \
-    --in_file=${in_file} \
-    --out_file=${out_file} 2>&1 | tee ./merge_init_step1_${var}.log
-  export err=$?; err_chk
 done
+merge_py merge_init_step1_py ${RESTARTtmp} 1 ${RESTARTmrg} 2
 
 else
   echo "FATAL ERROR: unsupported MERGE_TYPE: ${MERGE_TYPE}"
@@ -281,13 +285,8 @@ for var in fv_core.res fv_tracer.res fv_srf_wnd.res ; do
     echo "FATAL ERROR: Missing in/out_grid or in/out_file"
     exit 1
   fi
-  ${MERGE_CMD} \
-    --in_grid=${in_grid} \
-    --out_grid=${out_grid} \
-    --in_file=${in_file} \
-    --out_file=${out_file} 2>&1 | tee ./merge_init_step2_${var}.log
-  export err=$?; err_chk
 done
+merge_py merge_init_step2_py ${RESTARTtmp} 1 ${RESTARTmrg} 1
 
 # Step 3: merge srcd02 into dstd02
 for var in fv_core.res fv_tracer.res fv_srf_wnd.res ; do
@@ -300,13 +299,8 @@ for var in fv_core.res fv_tracer.res fv_srf_wnd.res ; do
     echo "FATAL ERROR: Missing in/out_grid or in/out_file"
     exit 1
   fi
-  ${MERGE_CMD} \
-    --in_grid=${in_grid} \
-    --out_grid=${out_grid} \
-    --in_file=${in_file} \
-    --out_file=${out_file} 2>&1 | tee ./merge_init_step3_${var}.log
-  export err=$?; err_chk
 done
+merge_py merge_init_step3_py ${RESTARTtmp} 2 ${RESTARTmrg} 2
 
 if [ ${RUN_ANALYSIS} = "YES" ] && [ ${ANALYSIS_D02} = "YES" ]; then
 
@@ -324,26 +318,30 @@ fi
 if [ ${iau_regional:-.false.} = ".true." ] || [ ${wave_num} -gt "-99" ]; then
   RESTARTbkg=${WORKhafs}/intercom/RESTART_vi
   in_grid=${RESTARTtmp}/grid_mspec.nest02_${yr}_${mn}_${dy}_${hh}.tile2.nc
-  iau_fwd_command="${APRUNO} ${DATOOL} fftw_iau --vars=u:v:delp:DZ:T:sphum"
+  iau_fwd_command="${APRUNC} ${DATOOL_PY} fftw_iau --vars u:v:delp:DZ:T:sphum"
   if [ -s ./tcvitals ]; then
-    iau_fwd_command="${iau_fwd_command} --tcvital=./tcvitals"
+    iau_fwd_command="${iau_fwd_command} --tcvital ./tcvitals"
   fi
   if [ -s ${in_grid} ]; then
-    iau_fwd_command="${iau_fwd_command} --in_grid=${in_grid}"
+    iau_fwd_command="${iau_fwd_command} --in_grid ${in_grid}"
   fi
   if [ ${iau_regional} = ".true." ]; then
-    iau_fwd_command="${iau_fwd_command} --out_file=./analysis_inc_nest02.nc"
+    # fftw_iau appends to an existing --out_file: start from none
+    rm -f ./analysis_inc_nest02.nc
+    iau_fwd_command="${iau_fwd_command} --out_file ./analysis_inc_nest02.nc"
   fi
   if [ ${wave_num} -gt "-99" -a ${wave_num} -lt "99" ]; then
-    iau_fwd_command="${iau_fwd_command} --wave_num=${wave_num}"
+    iau_fwd_command="${iau_fwd_command} --wave_num ${wave_num}"
   fi
-# for var in fv_core.res fv_tracer.res fv_srf_wnd.res sfc_data; do
+  # fv_core and fv_tracer in one call (--bg_file and --an_file in pairs)
+  iau_bg_files=""
+  iau_an_files=""
   for var in fv_core.res fv_tracer.res; do
-    ${iau_fwd_command} \
-         --bg_file=${RESTARTbkg}/${ymd}.${hh}0000.${var}.nest02.tile2.nc \
-         --an_file=${RESTARTmrg}/${ymd}.${hh}0000.${var}.nest02.tile2.nc 2>&1 | tee ./analysis_fftw_iau.${var}.log
-    export err=$?; err_chk
+    iau_bg_files="${iau_bg_files} ${RESTARTbkg}/${ymd}.${hh}0000.${var}.nest02.tile2.nc"
+    iau_an_files="${iau_an_files} ${RESTARTmrg}/${ymd}.${hh}0000.${var}.nest02.tile2.nc"
   done
+  ${iau_fwd_command} --bg_file ${iau_bg_files} --an_file ${iau_an_files} 2>&1 | tee ./analysis_fftw_iau.log
+  export err=$?; err_chk
   if [ ${iau_regional} = ".true." ]; then
     ${NCP} -rp ./analysis_inc_nest02.nc ${RESTARTmrg}/
     # Replace d02 restart files

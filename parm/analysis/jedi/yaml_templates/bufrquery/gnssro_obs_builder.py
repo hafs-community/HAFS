@@ -5,6 +5,7 @@ import numpy as np
 import numpy.ma as ma
 
 import bufr
+from bufr.obs_builder import gather_and_encode, get_comm
 from bufr.obs_builder import ObsBuilder, add_main_functions, map_path
 from bufr.bufr_python.encoders import *
 
@@ -187,19 +188,16 @@ class BaseGnssroBufrObsBuilder(ObsBuilder):
         return new_container
 
     def create_obs_file(self, input_path, output, type='netcdf', append=False):
-        comm = bufr.mpi.Comm("world")
+        comm = get_comm()
         self.log.comm = comm
         container = self.make_obs(comm, input_path)
-        container.gather(comm)
-
-        if comm.rank() == 0:
-            for category in container.all_sub_categories():
-                group_container = container.get_sub_container(category)
-
+        def encode_categories(gathered):
+            for category in gathered.all_sub_categories():
+                group_container = gathered.get_sub_container(category)
                 encoder = netcdf.Encoder(self._make_cat_description(category))
-                encoder.encode(group_container,
-                               output,
-                               append)
+                encoder.encode(group_container, output, append)
+
+        gather_and_encode(container, comm, encode_categories)
 
     def create_obs_group(self, input, env, category: str = None, cache_categories: list = None):
         """
@@ -252,7 +250,7 @@ class BaseGnssroBufrObsBuilder(ObsBuilder):
     def _create_obs_group_w_cache(self, input, env, category: tuple, cache_categories: list, sat_group):
         from pyioda.ioda.Engines.Bufr import Encoder as iodaEncoder
 
-        comm = bufr.mpi.Comm(env["comm_name"])
+        comm = get_comm(env["comm_name"])
         self.log.comm = comm
 
         cache_input_path = input

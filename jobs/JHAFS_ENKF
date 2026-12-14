@@ -49,6 +49,12 @@ if [[ "${ANALYSIS_MODEL}" = "GSI" ]] || [[ ${ldo_enscalc_option} -eq 2 ]]; then
     # Get PDY
     source ${WORKhafs}/PDY
   fi
+  # Python dependencies for hafs_datool_py
+  if [[ ${ldo_enscalc_option} -ne 0 ]]; then
+    module load py-netcdf4
+    module load py-scipy
+    module load py-mpi4py
+  fi
 else
   source ${USHhafs}/hafs_pre_job.sh.inc
   export machine=${WHERE_AM_I:-wcoss2}
