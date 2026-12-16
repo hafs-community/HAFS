@@ -11,7 +11,9 @@
 #   python/3.12.0, intel, cray-mpich and netcdf-D as ve/hafs and has mpi4py.
 #   A python started by mpiexec (cray-pals) does not detect its venv: in module_test5 the
 #   ve/rrfs python imported mpi4py serially but not under mpiexec. So the venv's
-#   site-packages also go on PYTHONPATH, which the MPI ranks inherit.
+#   site-packages also go on PYTHONPATH, which the MPI ranks inherit. Its mpi4py loads
+#   libmpi.so.12, so Cray MPICH's MPICH-ABI copy (lib-abi-mpich) goes first on LD_LIBRARY_PATH
+#   and is named in MPI4PY_LIBMPI (with MPI4PY_MPIABI=mpich).
 # History:
 #   12/16/2026: created for the hafsv2p2p1d WCOSS2 port.
 ################################################################################
@@ -26,6 +28,27 @@ if [ "${machine:-}" = wcoss2 ] && [ -n "${DATOOL_PY_VE:=ve/rrfs/1.0}" ]; then
   module load python/${python_ver:-3.12.0} ${DATOOL_PY_VE}
   # the ve modules unset PYTHONPATH
   export PYTHONPATH=${_datool_pp}
+  # ve/rrfs's mpi4py (MPICH ABI build) loads libmpi.so.12. Without this the first one found is
+  # Intel MPI's (from the intel module), which does not talk to cray-pals: every mpiexec rank
+  # became an MPI singleton (module_test6). Cray MPICH's MPICH-ABI libmpi.so.12 is in lib-abi-mpich
+  # (what the cray-mpich-abi module sets); put it first.
+  _datool_abi=""
+  for _d in ${CRAY_MPICH_DIR:-} ${CRAY_MPICH_PREFIX:-} /opt/cray/pe/mpich/${cray_mpich_ver:-8.1.19}/ofi/intel/19.0; do
+    if [ -n "${_d}" ] && [ -e "${_d}/lib-abi-mpich/libmpi.so.12" ]; then _datool_abi=${_d}/lib-abi-mpich; break; fi
+  done
+  if [ -n "${_datool_abi}" ]; then
+    export LD_LIBRARY_PATH=${_datool_abi}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}
+    # mpi4py >= 4.1 picks its libmpi itself before loading MPI.so: it dlopens "libmpi.so" (then
+    # libmpi.so.12) along the search path, and lib-abi-mpich has no libmpi.so, so it found Intel
+    # MPI's libmpi.so further down LD_LIBRARY_PATH and kept using it (module_test9: still
+    # "rank 0 of 1"). Tell it the ABI and the library instead of letting it search.
+    export MPI4PY_MPIABI=mpich
+    export MPI4PY_LIBMPI=${_datool_abi}/libmpi.so.12
+    echo "hafs_datool_py_env: mpi4py uses Cray MPICH ABI library ${MPI4PY_LIBMPI} (MPI4PY_MPIABI=mpich)"
+  else
+    echo "WARNING hafs_datool_py_env: no Cray MPICH lib-abi-mpich/libmpi.so.12 found (CRAY_MPICH_DIR=${CRAY_MPICH_DIR:-unset}); mpi4py may run every rank as a singleton"
+  fi
+  unset _d _datool_abi
   _datool_site=$(python -c 'import site; print(":".join(site.getsitepackages()))')
   export PYTHONPATH=${PYTHONPATH:+${PYTHONPATH}:}${_datool_site}
   unset _datool_pp _datool_site

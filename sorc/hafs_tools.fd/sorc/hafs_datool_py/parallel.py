@@ -8,6 +8,8 @@ MPI starts in init(), called by each tool's main(), so the other modules can be 
 without it (plot and compare scripts, hafsvi_preproc). Use the state as parallel.RANK etc.
 """
 
+import os
+import sys
 import time
 
 import numpy as np
@@ -23,6 +25,32 @@ def init():
     MPI = _MPI
     comm = MPI.COMM_WORLD
     RANK, NPROC = comm.Get_rank(), comm.Get_size()
+    _check_launcher_size()
+
+
+def _check_launcher_size():
+    """Stop if the launcher started more ranks than MPI sees.
+
+    When mpi4py loads a libmpi other than the launcher's (WCOSS2: Intel MPI's libmpi.so.12 under
+    cray-pals mpiexec instead of Cray MPICH), every rank is an MPI singleton: each runs the whole
+    job as rank 0 and they all write the same files. Set DATOOL_PY_ALLOW_SINGLETON=1 to skip.
+    """
+    if NPROC > 1 or os.environ.get("DATOOL_PY_ALLOW_SINGLETON"):
+        return
+    for var in ("PMI_SIZE", "SLURM_STEP_NUM_TASKS", "OMPI_COMM_WORLD_SIZE"):
+        try:
+            launched = int(os.environ.get(var, "1"))
+        except ValueError:
+            continue
+        if launched > 1:
+            lib = MPI.Get_library_version().splitlines()[0].strip()
+            sys.stderr.write(
+                f"FATAL ERROR: the launcher started {launched} ranks ({var}) but MPI sees 1: mpi4py "
+                f"{os.path.dirname(MPI.__file__)} is using '{lib}', not the launcher's MPI. "
+                f"On WCOSS2 see ush/hafs_datool_py_env.sh.inc (Cray MPICH lib-abi-mpich, "
+                f"MPI4PY_MPIABI=mpich, MPI4PY_LIBMPI) and its output in the job log.\n")
+            sys.stderr.flush()
+            raise SystemExit(1)
 
 
 def log(msg):
