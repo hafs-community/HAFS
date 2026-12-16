@@ -317,7 +317,12 @@ def vi_storm(st, cfg, args, prep):
     pkg = __package__ or "hafs_datool"
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ, OMP_NUM_THREADS="1")
-    env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    # The MPI child must import what this process imports. On WCOSS2 (ve/hafs) the child started with
+    # sys.executable did not see the venv's site-packages (No module named 'netCDF4'), so pass this
+    # process's site-packages on through PYTHONPATH.
+    site_dirs = [p for p in sys.path if p and ("site-packages" in p or "dist-packages" in p) and os.path.isdir(p)]
+    paths = [root, *(env["PYTHONPATH"].split(os.pathsep) if env.get("PYTHONPATH") else []), *site_dirs]
+    env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(p for p in paths if p))
     cmd = cfg["aprun"] + [sys.executable, "-u", "-m", pkg, "vi_storm", *(str(a) for a in argv)]
     with open(log_path, "w") as fh:
         fh.write(" ".join(cmd) + "\n")

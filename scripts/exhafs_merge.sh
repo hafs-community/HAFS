@@ -32,7 +32,8 @@ MPISERIAL=${MPISERIAL:-${EXEChafs}/hafs_tools_mpiserial.x}
 # Python hafs_datool package (MPI): vortexreplace, remap and fftw_iau
 DATOOL_PY_DIR=${DATOOL_PY_DIR:-${HOMEhafs}/sorc/hafs_tools.fd/sorc}
 DATOOL_PY=${DATOOL_PY:-"python -u -m hafs_datool_py"}
-export PYTHONPATH=${DATOOL_PY_DIR}${PYTHONPATH:+:${PYTHONPATH}}
+# PYTHONPATH (and on WCOSS2 the python venv with mpi4py) for hafs_datool_py
+source ${USHhafs}/hafs_datool_py_env.sh.inc
 SENDCOM=${SENDCOM:-YES}
 
 CDATE=${CDATE:-$YMDH}

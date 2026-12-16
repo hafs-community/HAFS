@@ -88,7 +88,8 @@ fi
 # Python hafs_datool package (sorc/hafs_tools.fd/sorc/hafs_datool_py)
 DATOOL_PY_DIR=${DATOOL_PY_DIR:-${HOMEhafs}/sorc/hafs_tools.fd/sorc}
 DATOOL_PY=${DATOOL_PY:-"python -u -m hafs_datool_py"}
-export PYTHONPATH=${DATOOL_PY_DIR}${PYTHONPATH:+:${PYTHONPATH}}
+# PYTHONPATH (and on WCOSS2 the python venv with mpi4py) for hafs_datool_py
+source ${USHhafs}/hafs_datool_py_env.sh.inc
 # hafsvi runs as one process in the job script (VI_APRUN empty) with VI_NPROC
 # CPUs: hafsvi_preproc and the restart merge use VI_NPROC fork workers, and
 # the VI of each storm (vi_storm) is an MPI program of VI_NTASKS ranks that

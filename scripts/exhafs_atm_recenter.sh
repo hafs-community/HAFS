@@ -34,7 +34,8 @@ export GRID_RATIO_ENS=${GRID_RATIO_ENS:-1}
 # enmean_recenter, ua_update_u
 DATOOL_PY_DIR=${DATOOL_PY_DIR:-${HOMEhafs}/sorc/hafs_tools.fd/sorc}
 DATOOL_PY=${DATOOL_PY:-"python -u -m hafs_datool_py"}
-export PYTHONPATH=${DATOOL_PY_DIR}${PYTHONPATH:+:${PYTHONPATH}}
+# PYTHONPATH (and on WCOSS2 the python venv with mpi4py) for hafs_datool_py
+source ${USHhafs}/hafs_datool_py_env.sh.inc
 mkdir -p ${RESTARTens_anl}
 
 if [ ! -d ${RESTARTens_inp} ]; then

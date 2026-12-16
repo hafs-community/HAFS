@@ -49,8 +49,9 @@ if [[ "${ANALYSIS_MODEL}" = "GSI" ]] || [[ ${ldo_enscalc_option} -eq 2 ]]; then
     # Get PDY
     source ${WORKhafs}/PDY
   fi
-  # Python dependencies for hafs_datool_py
-  if [[ ${ldo_enscalc_option} -ne 0 ]]; then
+  # Python dependencies for hafs_datool_py (spack-stack modules; on WCOSS2
+  # exhafs_atm_recenter.sh sources ush/hafs_datool_py_env.sh.inc instead)
+  if [[ ${ldo_enscalc_option} -ne 0 ]] && [[ ${machine} != "wcoss2" ]]; then
     module load py-netcdf4
     module load py-scipy
     module load py-mpi4py
