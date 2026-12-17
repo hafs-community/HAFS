@@ -165,8 +165,10 @@ ${NLN} ${RESTARTinp}/grid_spec${nesttilestr}.nc .
 
 if [ ${RUN_ENVAR} = "YES" ]; then
   mkdir ${DATA}/ensemble_data
+  mkdir ${DATA}/increment
   for mem in $(seq -f '%03g' 1 ${n_ens_fv3sar}); do
     mkdir ${DATA}/ensemble_data/mem${mem}
+    mkdir ${DATA}/increment/mem${mem}
     if [ ${RUN_ENSDA} = "YES" ]; then
       RESTARTens=${COMOLD}/${old_out_prefix}.RESTART_ens/mem${mem}
       for file in `ls ${RESTARTens}/*`; do
@@ -481,6 +483,7 @@ export NCKS=${NCKS:-ncks}
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
+export FV3_AKBK_ENS_FILE USHhafs
 process_member() {
   memout="$1"
   echo "[${memout}] Processing"
@@ -508,6 +511,16 @@ process_member() {
   for wind in u v ua va; do
     grep -Eq "^[[:space:]]*(float|double)[[:space:]]+${wind}[[:space:]]*\(" <<< "${header}" || return 1
   done
+
+  # Synchronize analyzed PS and DELP when PS is
+  # used as the EnKF increment variable.
+  python "${USHhafs}/offline_update_delp.py" \
+    --sfc_inc "${DATA}/increment/${memout}/Inc6.sfc_data.nc" \
+    --core_inc "${DATA}/increment/${memout}/Inc6.fv_core.res.nc" \
+    --akbk "${COMOLD}/${old_out_prefix}.RESTART_ens/${memout}/${FV3_AKBK_ENS_FILE}" \
+    --rst_file "${core_tmp}" \
+    >> "${log}" 2>&1 || return 1
+
   mv -f "${core_tmp}" "${core_out}" || return 1
 
   ${NCP} $DATA/output/${memout}/${PDY}.${cyc}0000.fv_tracer.res.nc ${RESTARTens_anl}/${memout}/${FV3_TRCR_ENS_FILE} || return 1
