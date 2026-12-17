@@ -156,13 +156,78 @@ def _get_cycle_time(env=None, cycle_time=None):
     )
 
 
+def _rank_values(comm, value):
+    """Exchange one scalar per rank using only the native BUFR Query API."""
+    if comm.size() == 1:
+        return np.array([value], dtype=np.int64)
+
+    control = bufr.DataContainer()
+    control.add('variables/rankValue', np.array([value], dtype=np.int64), ['*'])
+    control.all_gather(comm)
+    values = np.asarray(control.get('variables/rankValue'), dtype=np.int64).reshape(-1)
+    if values.size != comm.size():
+        raise RuntimeError(f'Expected {comm.size()} rank values, got {values.size}')
+    return values
+
+
 def _make_obs(comm, input_path, mapping_path, cycle_time):
 
-    # Get container from mapping file first
+    # Get container from mapping file first.
     logging(comm, 'INFO', 'Get container from bufr')
     _mpi_debug(comm, 'parse_start')
-    container = bufr.Parser(input_path, mapping_path).parse(comm)
+
+    error = None
+    try:
+        container = bufr.Parser(input_path, mapping_path).parse(comm)
+        nlocs = sum(int(container.size(cat)) for cat in container.all_sub_categories())
+    except Exception as exc:
+        error = exc
+        nlocs = -1
+        print(f'ATMS rank {comm.rank()}: parse/count failed: {exc}', flush=True)
+
+    # All ranks must agree whether to gather, skip, or report an error.
+    counts = _rank_values(comm, nlocs)
+    if np.any(counts < 0):
+        raise RuntimeError(
+            f'ATMS parse/count failed on rank(s) {np.flatnonzero(counts < 0).tolist()}'
+        ) from error
+
+    logging(comm, 'INFO', f'ATMS observations per rank: {counts.tolist()}')
     _mpi_debug(comm, 'parse_done')
+    if not np.any(counts):
+        logging(comm, 'WARNING', f'No ATMS observations in {input_path}; skipping IODA output.')
+        return None
+
+    # The pinned native BUFR Query version may return 1D raw arrays on
+    # wholly empty ranks instead of the expected multidimensional fields.
+    # Avoid entering a potentially inconsistent native gather in that case.
+    # Empty individual satellite categories on otherwise nonempty ranks
+    # are allowed; every rank must add timeOffset for each category.
+    if np.any(counts == 0):
+        raise RuntimeError(
+            f'ATMS has mixed empty/nonempty ranks: {counts.tolist()}. '
+            'Native multidimensional gathering may be unsafe; rerun with one rank.'
+        )
+
+    error = None
+    try:
+        _add_time_offsets(comm, container, cycle_time)
+    except Exception as exc:
+        error = exc
+        print(f'ATMS rank {comm.rank()}: timeOffset derivation failed: {exc}', flush=True)
+
+    # Do not leave other ranks waiting in gather if a Python derivation
+    # fails on only one process.
+    failures = _rank_values(comm, int(error is not None))
+    if np.any(failures):
+        raise RuntimeError(
+            f'ATMS timeOffset derivation failed on rank(s) {np.flatnonzero(failures).tolist()}'
+        ) from error
+
+    return container
+
+
+def _add_time_offsets(comm, container, cycle_time):
     _mpi_debug(comm, 'derive_start')
 
     logging(comm, 'DEBUG', f'container list (original): {container.list()}')
@@ -177,11 +242,8 @@ def _make_obs(comm, input_path, mapping_path, cycle_time):
 
         logging(comm, 'DEBUG', f'category = {cat}')
 
-        satid = container.get('variables/satelliteId', cat)
-        if satid.size == 0:
-            logging(comm, 'WARNING', f'category {cat[0]} does not exist in input file')
-            continue
-
+        # Do not skip locally empty categories. Their zero-length timeOffset
+        # arrays are required to keep the schema consistent across MPI ranks.
         logging(comm, 'DEBUG', f'Add MetaData/timeOffset for category {cat}')
         paths = container.get_paths('variables/timestamp', cat)
         obtime = container.get('variables/timestamp', cat)
@@ -214,9 +276,13 @@ def create_obs_group(input_path, mapping_path, category, env, cycle_time=None):
 
     description = _make_description(mapping_path, update=True)
 
-    # Check the cache for the data and return it if it exists
-    logging(comm, 'DEBUG', f'Check if bufr.DataCache exists? {bufr.DataCache.has(input_path, mapping_path)}')
-    if bufr.DataCache.has(input_path, mapping_path):
+    # The cache decision must agree across ranks before any parse/gather.
+    cached = bool(bufr.DataCache.has(input_path, mapping_path))
+    cache_flags = _rank_values(comm, int(cached))
+    if np.any(cache_flags) and not np.all(cache_flags):
+        raise RuntimeError(f'ATMS cache state differs across ranks: {cache_flags.tolist()}')
+    logging(comm, 'DEBUG', f'Check if bufr.DataCache exists? {cached}')
+    if cached:
         container = bufr.DataCache.get(input_path, mapping_path)
         logging(comm, 'INFO', f'Encode {category} from cache')
         data = iodaEncoder(description).encode(container)[(category,)]
@@ -227,10 +293,13 @@ def create_obs_group(input_path, mapping_path, category, env, cycle_time=None):
 
     cycle_time = _get_cycle_time(env=env, cycle_time=cycle_time)
     container = _make_obs(comm, input_path, mapping_path, cycle_time)
+    if container is None:
+        return None
 
-    # Gather data from all tasks into all tasks. Each task will have the complete record 
-    logging(comm, 'INFO', f'Gather data from all tasks into all tasks')
-    container.all_gather(comm)
+    # Gather data from all tasks into all tasks. Each task will have the complete record.
+    if comm.size() > 1:
+        logging(comm, 'INFO', 'Gather data from all tasks into all tasks')
+        container.all_gather(comm)
 
     logging(comm, 'INFO', f'Add container to cache')
     # Add the container to the cache
@@ -252,23 +321,28 @@ def create_obs_file(input_path, mapping_path, output_path, cycle_time):
     comm = get_comm()
     cycle_time = _get_cycle_time(cycle_time=cycle_time)
     container = _make_obs(comm, input_path, mapping_path, cycle_time)
+    if container is None:
+        return None
 
-    description = _make_description(mapping_path, update=True)
-
-    # Encode the data
+    # Encode only after observations are assembled across ranks.
     _mpi_debug(comm, 'gather_start')
 
     def encode(gathered):
         _mpi_debug(comm, 'encode_start')
-        data = netcdfEncoder(description).encode(gathered, output_path)
+        encoder = netcdfEncoder(_make_description(mapping_path, update=True))
+        for cat in gathered.all_sub_categories():
+            if gathered.size(cat) == 0:
+                logging(comm, 'WARNING', f'category {cat} has no observations; skipping NetCDF output')
+                continue
+            # The sub-container retains the satellite category for filename substitution.
+            encoder.encode(gathered.get_sub_container(cat), output_path)
         _mpi_debug(comm, 'encode_done')
-        return data
 
-    gather_and_encode(
-        container,
-        comm,
-        encode,
-    )
+    if comm.size() == 1:
+        encode(container)
+    else:
+        # Existing BUFR Query package function (no external helper module).
+        gather_and_encode(container, comm, encode)
     _mpi_debug(comm, 'gather_encode_done')
 
     logging(comm, 'INFO', f'Return the encoded data')
