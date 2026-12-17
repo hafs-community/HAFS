@@ -63,7 +63,7 @@ def main() -> int:
     # 4. Write increment to core_inc file
     with Dataset(args.core_inc, "r+") as core:
         if args.delp_var not in core.variables:
-            v = core.createVariable(args.delp_var, "f4", ("Time", "zaxis_1", "yaxis_1", "xaxis_1"))
+            v = core.createVariable(args.delp_var, "f4", core.variables["T"].dimensions)
             v.long_name = "air_pressure_thickness_increment"
             v.units = "Pa"
         else:
