@@ -35,6 +35,11 @@
 #   != 0 : fatal error encounted
 ################################################################################
 set -x -o pipefail
+# Select the HAFS datool implementation.
+source "${USHhafs:-${HOMEhafs}/ush}/hafs_datool_backend.sh.inc" || exit $?
+if [ "${datool_backend}" = executable ]; then
+  exec bash "${HOMEhafs}/scripts/exhafs_atm_vi_executable.sh" "$@"
+fi
 vi_force_cold_start=${vi_force_cold_start:-no}
 vi_min_wind_for_init=${vi_min_wind_for_init:-9} # m/s
 vi_warm_start_vmax_threshold=$(printf "%.0f" ${vi_warm_start_vmax_threshold:-20}) # m/s
@@ -86,10 +91,8 @@ else
 fi
 
 # Python hafs_datool package (sorc/hafs_tools.fd/sorc/hafs_datool_py)
-DATOOL_PY_DIR=${DATOOL_PY_DIR:-${HOMEhafs}/sorc/hafs_tools.fd/sorc}
-DATOOL_PY=${DATOOL_PY:-"python -u -m hafs_datool_py"}
-# PYTHONPATH (and on WCOSS2 the python venv with mpi4py) for hafs_datool_py
-source ${USHhafs}/hafs_datool_py_env.sh.inc
+# Python backend only: preserve the current WCOSS2 MPI environment.
+source "${USHhafs}/hafs_datool_py_env.sh.inc" || exit $?
 # hafsvi runs as one process in the job script (VI_APRUN empty) with VI_NPROC
 # CPUs: hafsvi_preproc and the restart merge use VI_NPROC fork workers, and
 # the VI of each storm (vi_storm) is an MPI program of VI_NTASKS ranks that

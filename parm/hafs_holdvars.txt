@@ -97,6 +97,7 @@ export vi_slp_adjust={vi_slp_adjust}
 export vi_pert_smth={vi_pert_smth}
 export vi_domain_size={vi_domain_size}
 export vi_multi_storm={vi_multi_storm}
+export datool_backend={datool_backend}
 
 export atm_merge_method={atm_merge_method}
 export atm_merge_ens_method={atm_merge_ens_method}

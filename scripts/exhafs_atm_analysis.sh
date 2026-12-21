@@ -44,10 +44,11 @@ MIN_LON=$(echo "$cenlon - ${dlon_cutoff:-180}" | bc) #Domain cut for DA efficien
 MAX_LON=$(echo "$cenlon + ${dlon_cutoff:-180}" | bc)
 MIN_LAT=$(echo "$cenlat - ${dlat_cutoff:-90}" | bc)
 MAX_LAT=$(echo "$cenlat + ${dlat_cutoff:-90}" | bc)
-# Python hafs_datool package (sorc/hafs_tools.fd/sorc/hafs_datool_py): ua_update_u
-DATOOL_PY_DIR=${DATOOL_PY_DIR:-${HOMEhafs}/sorc/hafs_tools.fd/sorc}
-DATOOL_PY=${DATOOL_PY:-"python -u -m hafs_datool_py"}
-export PYTHONPATH=${DATOOL_PY_DIR}${PYTHONPATH:+:${PYTHONPATH}}
+# Select the HAFS datool implementation.
+source "${USHhafs:-${HOMEhafs}/ush}/hafs_datool_backend.sh.inc" || exit $?
+if [ "${datool_backend}" = python ]; then
+  export PYTHONPATH=${DATOOL_PY_DIR}${PYTHONPATH:+:${PYTHONPATH}}
+fi
 TOTAL_TASKS_tmp=60 #${TOTAL_TASKS}
 DIRECT_GDASENS=${DIRECT_GDASENS:-NO}
 
@@ -743,10 +744,8 @@ ${NCP} ${RESTARTinp}/${FV3_AKBK_FILE} ${RESTARTanl}/
 # The JEDI analysis has no u, v: ua_update_u writes them, with the analysis
 # variables, to a new file (--out_file), as the Fortran (Python, one task)
 IN_FILE=${DATA}/${PDY}.${cyc}0000.fv_core.res.nc
-${APRUNS} ${DATOOL_PY} ua_update_u \
-   --in_grid ${RESTARTanl}/grid_spec${nesttilestr}.nc \
-   --in_file ${IN_FILE} \
-   --out_file ${RESTARTanl}/${FV3_CORE_FILE}
+hafs_datool_ua_update_u "${RESTARTanl}/grid_spec${nesttilestr}.nc" \
+  "${IN_FILE}" "${RESTARTanl}/${FV3_CORE_FILE}" "${APRUNS}"
 export err=$?; err_chk
 
 # Add sgs_tke from the background file

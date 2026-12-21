@@ -17,6 +17,12 @@
 ################################################################################
 set -xe -o pipefail
 
+# Select the HAFS datool implementation.
+source "${USHhafs:-${HOMEhafs}/ush}/hafs_datool_backend.sh.inc" || exit $?
+if [ "${datool_backend}" = executable ]; then
+  exec bash "${HOMEhafs}/scripts/exhafs_atm_recenter_executable.sh" "$@"
+fi
+
 if [ ${ENSDA} = YES ]; then
   export CASE=${CASE_ENS:-C768}
 else
@@ -30,10 +36,6 @@ CDATE=${CDATE:-${YMDH}}
 export RESTARTens_inp=${COMOLD}/${old_out_prefix}.RESTART_ens
 export RESTARTens_anl=${WORKhafs}/intercom/RESTART_analysis_ens
 export GRID_RATIO_ENS=${GRID_RATIO_ENS:-1}
-# Python hafs_datool package (sorc/hafs_tools.fd/sorc/hafs_datool_py): remap,
-# enmean_recenter, ua_update_u
-DATOOL_PY_DIR=${DATOOL_PY_DIR:-${HOMEhafs}/sorc/hafs_tools.fd/sorc}
-DATOOL_PY=${DATOOL_PY:-"python -u -m hafs_datool_py"}
 # PYTHONPATH (and on WCOSS2 the python venv with mpi4py) for hafs_datool_py
 source ${USHhafs}/hafs_datool_py_env.sh.inc
 mkdir -p ${RESTARTens_anl}

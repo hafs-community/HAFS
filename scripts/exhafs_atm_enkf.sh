@@ -476,9 +476,12 @@ cat ./jedi.out > ${DASOUT}
 
 # Postprocess each member independently. The serial ua_update_u action
 # must be called directly under CFP/mpiserial (no nested MPI launcher).
-export DATOOL_PY_DIR=${DATOOL_PY_DIR:-${HOMEhafs}/sorc/hafs_tools.fd/sorc}
-export DATOOL_PY=${DATOOL_PY:-"python -u -m hafs_datool_py"}
-export PYTHONPATH=${DATOOL_PY_DIR}${PYTHONPATH:+:${PYTHONPATH}}
+# Select the HAFS datool implementation.
+source "${USHhafs:-${HOMEhafs}/ush}/hafs_datool_backend.sh.inc" || exit $?
+if [ "${datool_backend}" = python ]; then
+  export PYTHONPATH=${DATOOL_PY_DIR}${PYTHONPATH:+:${PYTHONPATH}}
+fi
+export -f hafs_datool_ua_update_u
 export NCKS=${NCKS:-ncks}
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
@@ -500,11 +503,8 @@ process_member() {
 
   rm -f "${core_tmp}" || return 1
 
-  ${DATOOL_PY} ua_update_u \
-    --in_grid "${grid}" \
-    --in_file "${core_in}" \
-    --out_file "${core_tmp}" \
-    > "${log}" 2>&1 || return 1
+  hafs_datool_ua_update_u "${grid}" "${core_in}" "${core_tmp}" \
+     > "${log}" 2>&1 || return 1
 
   # Verify that all required wind variables exist.
   header=$(ncdump -h "${core_tmp}") || return 1

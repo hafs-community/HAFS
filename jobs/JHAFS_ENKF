@@ -51,11 +51,6 @@ if [[ "${ANALYSIS_MODEL}" = "GSI" ]] || [[ ${ldo_enscalc_option} -eq 2 ]]; then
   fi
   # Python dependencies for hafs_datool_py (spack-stack modules; on WCOSS2
   # exhafs_atm_recenter.sh sources ush/hafs_datool_py_env.sh.inc instead)
-  if [[ ${ldo_enscalc_option} -ne 0 ]] && [[ ${machine} != "wcoss2" ]]; then
-    module load py-netcdf4
-    module load py-scipy
-    module load py-mpi4py
-  fi
 else
   source ${USHhafs}/hafs_pre_job.sh.inc
   export machine=${WHERE_AM_I:-wcoss2}
@@ -108,7 +103,15 @@ export CONFhafs=$COMhafs/$stormlabel.conf
 export HOLDVARS=${HOLDVARS:-$COMhafs/$stormlabel.holdvars.txt}
 
 source ${HOLDVARS}
-
+# The holdvars file is authoritative. Load additional Python packages only
+# when the Python ensemble mean/recenter backend is selected.
+if [[ "${datool_backend:-python}" = python ]] && [[ ${ldo_enscalc_option} -ne 0 ]] && \
+   [[ "${machine}" != wcoss2 ]] && \
+   [[ "${ANALYSIS_MODEL}" = GSI || ${ldo_enscalc_option} -eq 2 ]]; then
+  module load py-netcdf4
+  module load py-scipy
+  module load py-mpi4py
+fi
 export ENSDA=${ENSDA:-NO}
 export ldo_enscalc_option=${ldo_enscalc_option:?} # 0, enkf_update; 1, enkf_mean; 2, enkf_recenter
 
