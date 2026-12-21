@@ -40,6 +40,7 @@
   reset_eta = .false.
   upoff = 2
   n_sponge = 24
+  nudge    = @[nudge]
   nudge_qv = .false.
   nudge_dz = .false.
   tau = 5.
@@ -502,4 +503,18 @@
   restart_input_dir = 'INPUT',
   restart_output_dir = 'RESTART',
   parameter_filename = 'MOM_input'
+/
+
+&fv_nwp_nudge_nml
+  nudge_option = @[nudge_option]
+  nudge_nest_from_parent = .true.
+  nudge_debug = .true.
+  nudge_winds = .true.
+  nudge_virt  = .true.
+  nudge_hght  = .false.
+  nudge_q     = .false
+  nudge_ps    = .false.
+  breed_srf_w = .false.
+  time_varying= .false.
+  grib2_input = .false.
 /

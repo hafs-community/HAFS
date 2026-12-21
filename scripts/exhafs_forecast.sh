@@ -1225,7 +1225,6 @@ if [ "${RUN_AI_NUDGING}" = "YES" ] && [ "${RUN_INIT:-NO}" = "NO" ]; then
 fi
 atparse < input.nml.tmp > input.nml
 
-nudge=.false.
 for n in $(seq 2 ${nest_grids}); do
   inest=$(( ${n} ))
   ccpp_suite_nml=${ccpp_suite_nest}
