@@ -3,7 +3,7 @@
 export hafs_ver=v2.3.0
 export gfs_ver=v17.0
 export rtofs_ver=v2.5
-export obsproc_ver=v1.2
+export obsproc_ver=v1.3
 
 export envvar_ver=1.0
 export PrgEnv_intel_ver=8.5.0
