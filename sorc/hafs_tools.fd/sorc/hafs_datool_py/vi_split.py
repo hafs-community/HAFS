@@ -516,7 +516,7 @@ def separ_setup(r0, xold, yold, xcorn, ycorn, imx, jmx):
     ro = float(np.max(r0))
     is_, ie = int((xc - ro)) + 1, int((xc + ro) + 1.0)
     js, je = int((yc - ro)) + 1, int((yc + ro) + 1.0)
-    pts, wts = [], []
+    pts, wts, nout = [], [], 0
     for ix in range(is_, ie + 1):
         for jy in range(js, je + 1):
             x, y = float(ix) - 1.0, float(jy) - 1.0
@@ -544,13 +544,16 @@ def separ_setup(r0, xold, yold, xcorn, ycorn, imx, jmx):
             if dr > rloc:
                 continue
             if not (1 <= ix <= imx and 1 <= jy <= jmx):
-                raise RuntimeError(f"SEPAR: point {ix},{jy} outside the {imx}x{jmx} box")
+                nout += 1                             # not in the box: nothing to separate there
+                continue
             b = np.exp(-((x - xvect) ** 2 + (y - yvect) ** 2) / capd2)
             # maxiter: scipy < 1.12 (Fortran nnls.f) stops at 3*NMX = 72 iterations and raises "too many
             # iterations" for small circles (R0 ~3 deg, cond ~1e6, WCOSS2 scipy 1.6.2); 96 were enough there
             w, _ = nnls(a, b, maxiter=50 * NMX)  # not WNNLS: may differ from the Fortran when a is nearly singular
             pts.append((ix - 1, jy - 1))
             wts.append(w)
+    if nout:
+        log(f"  WARNING: SEPAR: {nout} points of the filter circle (R0 {ro:.2f}) outside the {imx}x{jmx} box skipped")
     return np.array(pts, np.int64).reshape(-1, 2), np.array(wts).reshape(-1, NMX), (xc, yc, ro)
 
 
@@ -584,7 +587,7 @@ def split(inp, coarse, vitline, trak_lines, ibgs, iflag_cold, crfactor=1.0, vi_c
     c = comm()
     rank, nproc = c.Get_rank(), c.Get_size()
     ivi_cloud, idomsize = int(vi_cloud), int(domsize)
-    ix, ir, radi = {45: (41, 120, 10.0), 25: (21, 80, 8.0), 15: (11, 50, 5.0)}[idomsize]
+    ix, ir, radi = {45: (41, 120, 10.0), 25: (21, 80, 8.0), 15: (11, 50, 4.3)}[idomsize]
     jx = ix
     vit = parse_tcvital(vitline)
     trak = read_trak(trak_lines)
