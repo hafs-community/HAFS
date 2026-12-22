@@ -15,9 +15,11 @@ if [ "${BUILD_MODE}" = Release ]; then
 else
    debug=ON
 fi
+module load cray-fftw/3.3.10.7
 
 app=HAFS-MOM6W
 ./compile.sh "$target" "-DAPP=$app -DREGIONAL_MOM6=ON -DCDEPS_INLINE=ON -DMOVING_NEST=ON -DFASTER=ON -DDEBUG=$debug \
     -DCCPP_SUITES=FV3_HAFS_v2_coupled,FV3_HAFS_v2,FV3_HAFS_v2_noah_coupled,FV3_HAFS_v2_noah,FV3_HAFS_v2_gfdlmp_coupled,FV3_HAFS_v2_gfdlmp,FV3_HAFS_v2_gfdlmpv3_coupled,FV3_HAFS_v2_gfdlmpv3,FV3_HAFS_v2_tiedtke_coupled,FV3_HAFS_v2_tiedtke,FV3_HAFS_v1_thompson_nonsst,FV3_HAFS_v1_thompson,FV3_HAFS_v1_gfdlmp_tedmf_nonsst,FV3_HAFS_v1_gfdlmp_tedmf,FV3_HAFS_v1_gfdlmpv3_tedmf_nonsst,FV3_HAFS_v1_gfdlmpv3_tedmf \
-    -D32BIT=ON -DRRTMGP_32BIT=ON" hafs_mom6 intel YES NO
+    -D32BIT=ON -DRRTMGP_32BIT=ON \
+    -DCMAKE_Fortran_FLAGS=-DENABLE_NUDGE_SPECTRAL_FILTER" hafs_mom6 intel YES NO
 
