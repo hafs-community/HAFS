@@ -55,7 +55,7 @@ class AdpupaPrepbufrObsBuilder(PrepbufrObsBuilder):
             container.add('stationPressure', empty_float, ydr_paths)
             container.add('stationPressureQualityMarker', empty_int, ydr_paths)
             container.add('stationPressureError', empty_float, ydr_paths)
-            container.add('statioPressureObType', empty_int, ydr_paths)
+            container.add('stationPressureObType', empty_int, ydr_paths)
             container.add('obsSubType', empty_int, ydr_paths)
             return container
 
