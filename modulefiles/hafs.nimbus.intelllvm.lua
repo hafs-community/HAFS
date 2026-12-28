@@ -2,9 +2,15 @@ help([[
 loads HAFS application level modulefile on NIMBUS
 ]])
 
-prepend_path("MODULEPATH", "/opt/intel/oneapi/mpi/2021.18/etc/modulefiles/mpi")
-prepend_path("MODULEPATH", "/lfs/work/alexander_richert/stack/spack-stack/envs/nco-core-gcc-11.5.0/modules_flat/Core")
-prepend_path("MODULEPATH", "/lfs/work/alexander_richert/stack/spack-stack/envs/crtm-2.4.0.1-flags-oneapi-2026.1.0-addon/modules_flat/Core")
+load("tbb/2023.1")
+load("compiler-rt/2026.1.1")
+load("umf/1.1.0")
+load("tcm/1.5")
+load("compiler/2026.1.1")
+load("mpi/2021.18")
+
+prepend_path("MODULEPATH", "/lfs-c1a/work/alexander_richert/stack/spack-stack/envs/nco-core-gcc-11.5.0/modules_flat/Core")
+prepend_path("MODULEPATH", "/lfs-c1a/work/alexander_richert/stack/spack-stack/envs/crtm-2.4.0.1-flags-oneapi-2026.1.0-addon/modules_flat/Core")
 
 cmake_ver=os.getenv("cmake_ver") or "3.31.11"
 load(pathJoin("cmake", cmake_ver))
@@ -21,6 +27,8 @@ load(pathJoin("ncio", ncio_ver))
 blas_ver=os.getenv("blas_ver") or "0.3.33"
 load(pathJoin("openblas", blas_ver))
 
+mkl_ver=os.getenv("mkl_ver") or "2026.1"
+load(pathJoin("mkl", mkl_ver))
 
 local ufs_modules = {
     {["python"]          = "3.11.15"},
@@ -74,10 +82,8 @@ for i = 1, #ufs_modules do
   end
 end
 
-prepend_path("PATH", "/home/biju_thomas_hpc_noaa_gov/opt/prod-util/bin")
-prepend_path("PATH", "/lfs/work/alexander_richert/stack/rocoto-80f8ccc/bin")
-prepend_path("PATH", "/home/biju_thomas_hpc_noaa_gov/opt/utils/bin")
-
+prepend_path("PATH", "/lfs-c1a/work/biju_thomas/noscrub/opt/prod-util/bin")
+prepend_path("PATH", "/lfs-c1a/work/alexander_richert/stack/rocoto-ab948b0/bin")
 
 setenv("CC","mpiicx")
 setenv("CXX","mpiicpx")

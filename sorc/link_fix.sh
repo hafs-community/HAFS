@@ -24,7 +24,7 @@ elif [ ${target} == "gaeac6" ]; then
 elif [ ${target} == "ursa" ]; then
   FIXROOT=/scratch3/HFIP/hwrfv3/noscrub/hafs-fix-files/hafs-${FIXversion}-fix/fix
 elif [ ${target} == "nimbus" ]; then
-  FIXROOT=/home/biju_thomas_hpc_noaa_gov/save/hafs/hafs-fix-files/hafs-${FIXversion}-fix/fix
+  FIXROOT=/lfs-c1a/work/biju_thomas/noscrub/hafs-fix-files/hafs-${FIXversion}-fix/fix
 else
   echo "FATAL ERROR: Unknown site " ${target}
   exit 1

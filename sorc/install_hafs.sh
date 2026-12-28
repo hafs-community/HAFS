@@ -1,6 +1,7 @@
 #!/bin/sh
 set -xeu
 source ../ush/detect_machine.sh > /dev/null 2>&1
+export target=${MACHINE_ID}
 
 # INSTALL_ENVIR of nco or dev
 INSTALL_ENVIR=${INSTALL_ENVIR:-${1:-dev}}

@@ -50,16 +50,7 @@ if [[ -d /scratch3/NCEPDEV && -d /scratch4/NCEPDEV ]] ; then
     module use /apps/lmod/lmod/modulefiles/Core
   fi
 elif [[ "$(hostname)" =~ "wcoss3" ]] ; then
-   echo "We are on NOAA NIMBUS"
-  # We are on NOAA NIMBUS
-  export TCM_ROOT=""
-  export OCL_ICD_FILENAMES=""
-  .  /opt/intel/oneapi/setvars.sh
-  export SETVARS_CALL=""
-  export OCL_ICD_FILENAMES=""
-  . /opt/intel/oneapi/compiler/2026.1/env/vars.sh
-  . /opt/intel/oneapi/mpi/2021.18/env/vars.sh
-  . /opt/intel/oneapi/mkl/2026.1/env/vars.sh
+  # "We are on NOAA NIMBUS"
   target=nimbus
   source $MODULESHOME/init/sh
   export compiler="intelllvm"
