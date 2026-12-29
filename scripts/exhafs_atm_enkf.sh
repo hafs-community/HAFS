@@ -544,19 +544,48 @@ ${NCP} ${COMOLD}/${old_out_prefix}.RESTART_ens/mem001/oro_data.nc .
 export -f process_member
 export NCP DATA PDY cyc COMOLD old_out_prefix RESTARTens_anl
 export FV3_CPLR_ENS_FILE FV3_CORE_ENS_FILE FV3_TRCR_ENS_FILE FV3_SFCW_ENS_FILE FV3_SFCD_ENS_FILE
-rm -f cmdfile
-for mem in $(seq 1 ${n_ens_fv3sar}); do
-  memout=$(printf "mem%03d" "$mem")
-  rm -f "${DATA}/.enkf_member_${memout}.done"
-  echo "bash -c 'process_member ${memout}'" >> cmdfile
+# Use the Slurm allocation when available. Otherwise estimate nodes from
+# the HAFS task layout, counting a partially filled last node.
+post_nodes=${SLURM_JOB_NUM_NODES:-${SLURM_NNODES:-}}
+if [ -z "$post_nodes" ]; then
+  [[ ${TOTAL_TASKS:-} =~ ^[1-9][0-9]*$ && ${NCTSK:-} =~ ^[1-9][0-9]*$ ]] || {
+    echo "FATAL ERROR: invalid TOTAL_TASKS or NCTSK for EnKF restart preparation" >&2
+    exit 1
+  }
+  post_nodes=$(( (TOTAL_TASKS + NCTSK - 1) / NCTSK ))
+fi
+
+# ENKF_POST_NPROC can lower the concurrency limit for a busy filesystem.
+workers=${ENKF_POST_NPROC:-$post_nodes}
+for count in "$post_nodes" "$workers" "$n_ens_fv3sar"; do
+  [[ $count =~ ^[1-9][0-9]*$ ]] && [ "$count" -gt 0 ] || {
+    echo "FATAL ERROR: invalid EnKF postprocessing count '$count'" >&2
+    exit 1
+  }
 done
-chmod +x cmdfile
-if [ $USE_CFP = "YES" ]; then
-  ncmd=$(cat ./cmdfile | wc -l)
-  ncmd_max=$((ncmd < TOTAL_TASKS ? ncmd : TOTAL_TASKS))
-  $APRUNCFP -n $ncmd_max cfp ./cmdfile
+workers=$((workers < post_nodes ? workers : post_nodes))
+workers=$((workers < n_ens_fv3sar ? workers : n_ens_fv3sar))
+echo "EnKF restart preparation: $n_ens_fv3sar members, $post_nodes nodes, $workers workers"
+
+# Queue one command per member. Limit concurrent work at launch.
+rm -f cmdfile || exit 1
+for mem in $(seq 1 "$n_ens_fv3sar"); do
+  memout=$(printf "mem%03d" "$mem")
+  rm -f "${DATA}/.enkf_member_${memout}.done" || exit 1
+  echo "bash -c 'process_member ${memout}'" || exit 1
+done > cmdfile || exit 1
+chmod +x cmdfile || exit 1
+
+launcher=${APRUNC%% *}
+if [ "$USE_CFP" = YES ]; then
+  $APRUNCFP -n "$workers" cfp ./cmdfile
+elif [ "${launcher##*/}" = srun ]; then
+  # Request one rank per selected node for this step only.
+  "$launcher" -l -N "$workers" -n "$workers" --ntasks-per-node=1 \
+    --cpus-per-task=1 --cpu-bind=verbose,cores --distribution=block:block \
+    ${MPISERIAL} -m cmdfile
 else
-  ${APRUNC} ${MPISERIAL} -m cmdfile
+  ${APRUNC} -np "$workers" ${MPISERIAL} -m cmdfile
 fi
 
 export err=$?; err_chk
