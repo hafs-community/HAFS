@@ -49,8 +49,8 @@ hhprior=$(echo ${CDATEprior} | cut -c9-10)
 export RESTARTens_inp=${COMOLD}/${old_out_prefix}.RESTART_ens
 export RESTARTens_anl=${WORKhafs}/intercom/RESTART_analysis_ens
 export RESTARTens_src=${RESTARTens_inp}
-if [[ "${ANALYSIS_MODEL}" == "JEDI" && "${ldo_enscalc_option}" -eq 2 ]]; then
-  export RESTARTens_src=${RESTARTens_jedi_src:-${RESTARTens_anl}}
+if [ "${ldo_enscalc_option}" -eq 2 ]; then
+  export RESTARTens_src=${RESTARTens_anl}
 fi
 export DIAGens_anl=${COMhafs}
 export GRID_RATIO_ENS=${GRID_RATIO_ENS:-1}
@@ -91,12 +91,10 @@ else # enkf_recenter
   memstr="mem001"
   ${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc control_dynvar
   ${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc control_tracer
-  ${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc control_sfcvar
-  ${NLN} control_sfcvar control_sfc_data.nc
   ${NLN} control_tracer control_fv_tracer.res.tile1.nc
   ${NLN} control_dynvar control_fv_core.res.tile1.nc
   MERGE_CMD="${APRUNS} ${DATOOL} remap"
-  for var in fv_core.res.tile1 fv_tracer.res.tile1 sfc_data; do
+  for var in fv_core.res.tile1 fv_tracer.res.tile1; do
     in_grid=${WORKhafs}/intercom/RESTART_analysis/grid_spec.nc
     out_grid=${RESTARTens_inp}/${memstr}/grid_spec.nc
     in_file=${WORKhafs}/intercom/RESTART_analysis/${PDY}.${cyc}0000.${var}.nc
@@ -113,26 +111,32 @@ else # enkf_recenter
         --in_grid=${in_grid} \
         --out_grid=${out_grid} \
         --in_file=${in_file} \
-        --out_file=${out_file}
-        status=$?; [[ $status -ne 0 ]] && exit $status
+        --out_file=${out_file} 2>&1 | tee "log_remap_${var}"
+      grep -Fq '=== finished remap' "log_remap_${var}"
     fi
   done
 
-  ${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc fv3sar_tile1_dynvar
-  ${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc fv3sar_tile1_tracer
-  ${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc fv3sar_tile1_sfcvar
   # ----------------------------------------------------------------------
   # Prepare ensemble member files for recenter in parallel
   # ----------------------------------------------------------------------
   ENBATCH_FILE="./enkf_recenter_prep_cmdfile"
   rm -f "${ENBATCH_FILE}"
   for memstr in $(seq -f 'mem%03g' 1 "${nens}"); do
-    echo "${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc fv3sar_tile1_${memstr}_dynvar" >> "${ENBATCH_FILE}"
-    echo "${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc fv3sar_tile1_${memstr}_tracer" >> "${ENBATCH_FILE}"
-    echo "${NCP} ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc fv3sar_tile1_${memstr}_sfcvar" >> "${ENBATCH_FILE}"
-    echo "${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc rec_fv3sar_tile1_${memstr}_dynvar" >> "${ENBATCH_FILE}"
-    echo "${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc rec_fv3sar_tile1_${memstr}_tracer" >> "${ENBATCH_FILE}"
-    echo "${NCKS} -4 -L 0 -O ${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc rec_fv3sar_tile1_${memstr}_sfcvar" >> "${ENBATCH_FILE}"
+    # Read-only inputs. Only the rec_* outputs need writable, uncompressed copies.
+    src=${RESTARTens_src}/${memstr}/${PDY}.${cyc}0000
+    bg=${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000
+    for field in fv_core.res.tile1.nc fv_tracer.res.tile1.nc; do
+      if [[ ! -s ${src}.${field} || ${src}.${field} -ef ${bg}.${field} ]]; then
+        echo "ERROR: Missing analysis or linked forecast: ${src}.${field}" >&2
+        exit 1
+      fi
+    done
+    test -s "${bg}.sfc_data.nc"
+    ${NLN} ${src}.fv_core.res.tile1.nc fv3sar_tile1_${memstr}_dynvar
+    ${NLN} ${src}.fv_tracer.res.tile1.nc fv3sar_tile1_${memstr}_tracer
+    ${NLN} ${bg}.sfc_data.nc fv3sar_tile1_${memstr}_sfcvar
+    echo "${NCKS} -4 -L 0 -O ${src}.fv_core.res.tile1.nc rec_fv3sar_tile1_${memstr}_dynvar && \
+          ${NCKS} -4 -L 0 -O ${src}.fv_tracer.res.tile1.nc rec_fv3sar_tile1_${memstr}_tracer" >> "${ENBATCH_FILE}"
   done
   chmod +x "${ENBATCH_FILE}"
   ncmd=$(wc -l < "${ENBATCH_FILE}")
@@ -159,10 +163,15 @@ sed -e "s/_ENS_SIZE_/${nens:-40}/g" \
     -e "s/_L_WRITE_MEAN_/${MEAN:-.false.}/g" \
     -e "s/_L_RECENTER_/${RECENTER:-.false.}/g" \
     hafs_mean_recenter.nml.tmp > hafs_mean_recenter.nml
+if [ "${ldo_enscalc_option}" -eq 2 ]; then
+  # No land/surface analysis. Disable file 3 only for the recenter pass.
+  sed -i 's/numvar(3)[[:space:]]*=.*/numvar(3)=0/' hafs_mean_recenter.nml
+fi
 
 RECENTEREXEC=${RECENTEREXEC:-$HOMEhafs/exec/hafs_tools_enmean_recenter.x}
 ${APRUNC} ${RECENTEREXEC} < hafs_mean_recenter.nml 2>&1 | tee stdout
 export err=$?; err_chk
+grep -Fq 'RRFS ENS MEAN and RECENTER SUCCESS' stdout
 
 if  [ $ldo_enscalc_option -eq 1 ]; then # enkf_mean
   memstr="ensmean"
@@ -178,6 +187,65 @@ if  [ $ldo_enscalc_option -eq 1 ]; then # enkf_mean
   ${NCP} ${RESTARTens_inp}/mem001/oro_data.nc ${RESTARTens_anl}/${memstr}/
   ${NCP} ${RESTARTens_inp}/mem001/atmos_static.nc ${RESTARTens_anl}/${memstr}/
 elif [ $ldo_enscalc_option -eq 2 ]; then # enkf_recenter
+  # ----------------------------------------------------------------------
+  # JEDI-specific update on staged members before the final mean and delivery
+  if [ "${ANALYSIS_MODEL}" = "JEDI" ]; then
+    DATOOL=${DATOOL:-${EXEChafs}/hafs_tools_datool.x}
+    NCKS=${NCKS:-ncks}
+    cmdfile="./cmdfile_datool_ua_update_u"
+    rm -f "${cmdfile}"
+    touch "${cmdfile}"
+    # Optional but usually safer for many independent NetCDF tools
+    export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
+    export MKL_NUM_THREADS=${MKL_NUM_THREADS:-1}
+    export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-1}
+    export HDF5_USE_FILE_LOCKING=${HDF5_USE_FILE_LOCKING:-FALSE}
+    for memstr in $(seq -f 'mem%03g' 1 "${nens}"); do
+      IN_FILE="${DATA}/rec_fv3sar_tile1_${memstr}_dynvar"
+      IN_GRID="${RESTARTens_inp}/${memstr}/grid_spec.nc"
+      OUT_FILE="${IN_FILE}"
+      TRACER_IN="${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc"
+      TRACER_OUT="${DATA}/rec_fv3sar_tile1_${memstr}_tracer"
+      LOG_DATOOL="./log_datool_${memstr}"
+      LOG_NCKS="./log_sgs_tke_${memstr}"
+      rm -f ".wind_${memstr}.done"
+      # ua_update_u runs serially within each CFP/mpiserial worker.
+      echo "${DATOOL} ua_update_u --in_grid=${IN_GRID} --in_file=${IN_FILE} --out_file=${OUT_FILE} > ${LOG_DATOOL} 2>&1 && \
+            grep -Fq '=== finished ua_update_u' ${LOG_DATOOL} && \
+            ${NCKS} -A -C -v sgs_tke ${TRACER_IN} ${TRACER_OUT} > ${LOG_NCKS} 2>&1 && touch .wind_${memstr}.done" >> "${cmdfile}"
+    done
+    chmod +x "${cmdfile}"
+    ncmd=$(wc -l < "${cmdfile}")
+    ncmd_max=$((ncmd < TOTAL_TASKS ? ncmd : TOTAL_TASKS))
+    if [ "${USE_CFP:-YES}" = "YES" ]; then
+      ${APRUNCFP} -n ${ncmd_max} cfp "${cmdfile}"
+    else
+      ${APRUNC} ${MPISERIAL} -m "${cmdfile}"
+    fi
+    export err=$?; err_chk
+    for memstr in $(seq -f 'mem%03g' 1 "${nens}"); do
+      test -f ".wind_${memstr}.done" || { echo "ERROR: JEDI wind/SGS update failed for ${memstr}" >&2; exit 1; }
+    done
+  fi
+
+  # The executable computes its mean before recentering and clipping.
+  # Average the finished members, including unchanged background surfaces.
+  for memstr in $(seq -f 'mem%03g' 1 "${nens}"); do
+    ln -sf rec_fv3sar_tile1_${memstr}_dynvar fv3sar_tile1_${memstr}_dynvar
+    ln -sf rec_fv3sar_tile1_${memstr}_tracer fv3sar_tile1_${memstr}_tracer
+  done
+  ${NCKS} -4 -L 0 -O rec_fv3sar_tile1_mem001_dynvar fv3sar_tile1_dynvar
+  ${NCKS} -4 -L 0 -O rec_fv3sar_tile1_mem001_tracer fv3sar_tile1_tracer
+  ${NCKS} -4 -L 0 -O fv3sar_tile1_mem001_sfcvar fv3sar_tile1_sfcvar
+  mv -f hafs_mean_recenter.nml hafs_recenter.nml
+  sed -e "s/_ENS_SIZE_/${nens}/g" \
+      -e "s/_L_WRITE_MEAN_/.true./g" \
+      -e "s/_L_RECENTER_/.false./g" \
+      hafs_mean_recenter.nml.tmp > hafs_mean_recenter.nml
+  ${APRUNC} ${RECENTEREXEC} < hafs_mean_recenter.nml 2>&1 | tee stdout_anlmean
+  export err=$?; err_chk
+  grep -Fq 'RRFS ENS MEAN and RECENTER SUCCESS' stdout_anlmean
+
   mkdir -p ${RESTARTens_anl}/anlmean
   ${NCP} fv3sar_tile1_dynvar ${RESTARTens_anl}/anlmean/${PDY}.${cyc}0000.fv_core.res.tile1.nc
   ${NCP} fv3sar_tile1_tracer ${RESTARTens_anl}/anlmean/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc
@@ -208,6 +276,9 @@ elif [ $ldo_enscalc_option -eq 2 ]; then # enkf_recenter
     mkdir -p "${RESTARTens_anl}/${memstr}"
     echo "${NCP} rec_fv3sar_tile1_${memstr}_dynvar ${RESTARTens_anl}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc" >> "${ENBATCH_FILE}"
     echo "${NCP} rec_fv3sar_tile1_${memstr}_tracer ${RESTARTens_anl}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc" >> "${ENBATCH_FILE}"
+    if [[ ! ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc -ef ${RESTARTens_anl}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc ]]; then
+      echo "${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.sfc_data.nc ${RESTARTens_anl}/${memstr}/" >> "${ENBATCH_FILE}"
+    fi
     echo "${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.coupler.res ${RESTARTens_anl}/${memstr}/" >> "${ENBATCH_FILE}"
     echo "${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_core.res.nc ${RESTARTens_anl}/${memstr}/" >> "${ENBATCH_FILE}"
     echo "${NCP} ${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_srf_wnd.res.tile1.nc ${RESTARTens_anl}/${memstr}/" >> "${ENBATCH_FILE}"
@@ -230,43 +301,6 @@ elif [ $ldo_enscalc_option -eq 2 ]; then # enkf_recenter
       echo "ERROR: recentered ensemble copy phase failed with status ${CFP_STATUS}"
       exit ${CFP_STATUS}
     fi
-  fi
-  # ----------------------------------------------------------------------
-  # JEDI-specific update after all copied files are available
-  if [ "${ANALYSIS_MODEL}" = "JEDI" ]; then
-    DATOOL=${DATOOL:-${EXEChafs}/hafs_tools_datool.x}
-    NCKS=${NCKS:-ncks}
-    cmdfile="./cmdfile_datool_ua_update_u"
-    rm -f "${cmdfile}"
-    touch "${cmdfile}"
-    # Optional but usually safer for many independent NetCDF tools
-    export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
-    export MKL_NUM_THREADS=${MKL_NUM_THREADS:-1}
-    export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-1}
-    export HDF5_USE_FILE_LOCKING=${HDF5_USE_FILE_LOCKING:-FALSE}
-    for memstr in $(seq -f 'mem%03g' 1 "${nens}"); do
-      IN_FILE="${DATA}/rec_fv3sar_tile1_${memstr}_dynvar"
-      IN_GRID="${RESTARTens_anl}/${memstr}/grid_spec.nc"
-      OUT_FILE="${RESTARTens_anl}/${memstr}/${PDY}.${cyc}0000.fv_core.res.tile1.nc"
-      TRACER_IN="${RESTARTens_inp}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc"
-      TRACER_OUT="${RESTARTens_anl}/${memstr}/${PDY}.${cyc}0000.fv_tracer.res.tile1.nc"
-      LOG_DATOOL="./log_datool_${memstr}"
-      LOG_NCKS="./log_sgs_tke_${memstr}"
-      if [ ${machine} = "ursa" ] || [ ${machine} = "gaeac6" ]; then
-        echo "${DATOOL} ua_update_u --in_grid=${IN_GRID} --in_file=${IN_FILE} --out_file=${OUT_FILE} > ${LOG_DATOOL} 2>&1 && ${NCKS} -A -C -v sgs_tke ${TRACER_IN} ${TRACER_OUT} > ${LOG_NCKS} 2>&1" >> "${cmdfile}" #Somehow the APRUNS is not recognized by Ursa and Gaea
-      else
-        echo "${APRUNS} ${DATOOL} ua_update_u --in_grid=${IN_GRID} --in_file=${IN_FILE} --out_file=${OUT_FILE} > ${LOG_DATOOL} 2>&1 && ${NCKS} -A -C -v sgs_tke ${TRACER_IN} ${TRACER_OUT} > ${LOG_NCKS} 2>&1" >> "${cmdfile}"
-      fi
-    done
-    chmod +x "${cmdfile}"
-    ncmd=$(wc -l < "${cmdfile}")
-    ncmd_max=$((ncmd < TOTAL_TASKS ? ncmd : TOTAL_TASKS))
-    if [ "${USE_CFP:-NO}" = "YES" ]; then
-      ${APRUNCFP} -n ${ncmd_max} cfp "${cmdfile}"
-    else
-      ${APRUNC} ${MPISERIAL} -m "${cmdfile}"
-    fi
-    export err=$?; err_chk
   fi
 else
   echo "Wrong ldo_enscalc_option: $ldo_enscalc_option"
