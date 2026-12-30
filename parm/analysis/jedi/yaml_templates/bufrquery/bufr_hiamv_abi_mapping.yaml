@@ -32,12 +32,14 @@ bufr:
 
     satelliteZenithAngle:
       query: "*/SAZA"
+      type: float
 
     sensorCentralFrequency:
       query: "*/SCCF"
 
     pressure:
-      query: "*/PRLC[1]"
+      query: "*/PRLC"
+      type: float
 
     # Processing Center
     dataProviderOrigin:
@@ -194,4 +196,25 @@ encoder:
     - name: "ObsValue/windSpeed"
       source: variables/windSpeed
       longName: "Wind Speed"
+      units: "m s-1"
+
+    #ObsError
+    - name: "ObsError/windDirection"
+      source: variables/windDirection
+      longName: "Wind Direction Error"
+      units: "degrees"
+
+    - name: "ObsError/windSpeed"
+      source: variables/windSpeed
+      longName: "Wind Speed Error"
+      units: "m s-1"
+
+    - name: "ObsError/windEastward"
+      source: variables/windSpeed
+      longName: "Wind Speed Error"
+      units: "m s-1"
+
+    - name: "ObsError/windNorthward"
+      source: variables/windSpeed
+      longName: "Wind Speed Error"
       units: "m s-1"

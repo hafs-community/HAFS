@@ -1,9 +1,9 @@
 #!/bin/sh
 ################################################################################
-# Script Name: exhafs_analysis.sh
+# Script Name: exhafs_atm_analysis.sh
 # Authors: NECP/EMC Hurricane Project Team and UFS Hurricane Application Team
 # Abstract:
-#   This script conducts the HAFS atmospheric data assimilation through GSI,
+#   This script conducts the HAFS atmospheric data assimilation through JEDI,
 #   and generate analysis diagnoses (if desired).
 ################################################################################
 set -x -o pipefail
@@ -203,25 +203,31 @@ sed -e "s|_NPX_|${npx}|g" \
 fi
 
 # Copy the first guess or fgat files
-if [ ${RUN_ATM_VI_FGAT} = "YES" ]; then
+if [ ${RUN_ATM_VI_FGAT} = "YES" ] && [ -s ${WORKhafs}/intercom/RESTART_vi_fgat06/${PDY}.${cyc}0000.fv_core.res${neststr}${tilestr}.nc ]; then
   RESTARTinp_fgat03=${WORKhafs}/intercom/RESTART_vi_fgat03
   RESTARTinp_fgat06=${WORKhafs}/intercom/RESTART_vi_fgat06
   RESTARTinp_fgat09=${WORKhafs}/intercom/RESTART_vi_fgat09
-elif [ ${RUN_ATM_MERGE_FGAT} = "YES" ]; then
+elif [ ${RUN_ATM_MERGE_FGAT} = "YES" ] && [ -s ${WORKhafs}/intercom/RESTART_merge_fgat06/${PDY}.${cyc}0000.fv_core.res${neststr}${tilestr}.nc ]; then
   RESTARTinp_fgat03=${WORKhafs}/intercom/RESTART_merge_fgat03
   RESTARTinp_fgat06=${WORKhafs}/intercom/RESTART_merge_fgat06
   RESTARTinp_fgat09=${WORKhafs}/intercom/RESTART_merge_fgat09
-elif [ ${RUN_ATM_INIT_FGAT} = "YES" ]; then
+elif [ ${RUN_ATM_INIT_FGAT} = "YES" ] && [ -s ${WORKhafs}/intercom/RESTART_init_fgat06/${PDY}.${cyc}0000.fv_core.res${neststr}${tilestr}.nc ]; then
   RESTARTinp_fgat03=${WORKhafs}/intercom/RESTART_init_fgat03
   RESTARTinp_fgat06=${WORKhafs}/intercom/RESTART_init_fgat06
   RESTARTinp_fgat09=${WORKhafs}/intercom/RESTART_init_fgat09
 else
-  if [ ${RUN_ATM_VI} = "YES" ]; then
+  if [ ${RUN_ATM_VI} = "YES" ] && [ -s ${WORKhafs}/intercom/RESTART_vi/${PDY}.${cyc}0000.fv_core.res${neststr}${tilestr}.nc ]; then
+    RESTARTinp_fgat03=${WORKhafs}/intercom/RESTART_vi
     RESTARTinp_fgat06=${WORKhafs}/intercom/RESTART_vi
-  elif [ ${RUN_ATM_MERGE} = "YES" ]; then
-    RESTARTinp_fgat06=${WORKhafs}/intercom/RESTART_merge_fgat06
-  elif [ ${RUN_ATM_INIT} = "YES" ]; then
-    RESTARTinp_fgat06=${WORKhafs}/intercom/RESTART_init_fgat06
+    RESTARTinp_fgat09=${WORKhafs}/intercom/RESTART_vi
+  elif [ ${RUN_ATM_MERGE} = "YES" ] && [ -s ${WORKhafs}/intercom/RESTART_merge/${PDY}.${cyc}0000.fv_core.res${neststr}${tilestr}.nc ]; then
+    RESTARTinp_fgat03=${WORKhafs}/intercom/RESTART_merge
+    RESTARTinp_fgat06=${WORKhafs}/intercom/RESTART_merge
+    RESTARTinp_fgat09=${WORKhafs}/intercom/RESTART_merge
+  elif [ ${RUN_ATM_INIT} = "YES" ] && [ -s ${WORKhafs}/intercom/RESTART_init/${PDY}.${cyc}0000.fv_core.res${neststr}${tilestr}.nc ]; then
+    RESTARTinp_fgat03=${WORKhafs}/intercom/RESTART_init
+    RESTARTinp_fgat06=${WORKhafs}/intercom/RESTART_init
+    RESTARTinp_fgat09=${WORKhafs}/intercom/RESTART_init
   else
     RESTARTinp_fgat03=${COMOLD}/${old_out_prefix}.RESTART
     RESTARTinp_fgat06=${COMOLD}/${old_out_prefix}.RESTART
@@ -230,7 +236,7 @@ else
 fi
 RESTARTinp=${RESTARTinp_fgat06}
 
-if [ ! -s ${RESTARTinp}/${FV3_CORE_FILE} ]; then
+if [ ! -s ${RESTARTinp}/${PDY}.${cyc}0000.fv_core.res${neststr}${tilestr}.nc ]; then
   echo "WARNING: First guess for DA/Analysis missing"
   echo "WARNING: Do nothing, Exiting"
   exit
@@ -404,8 +410,15 @@ ${NLN} ${CRTM_TEMP}/CloudCoeff/Little_Endian/CloudCoeff.bin ./CloudCoeff.bin
 
 # Link GFS/GDAS input and observation files
 radtypes="radiance_atms_npp radiance_amsua_n19 radiance_atms_n20 radiance_atms_n21 radiance_iasi_metop-b radiance_amsua_metop-b radiance_amsua_n18 radiance_abi_g16 radiance_abi_g18 radiance_cris-fsr_n20 radiance_cris-fsr_n21 radiance_cris-fsr_npp radiance_mhs_n18 radiance_mhs_n19 radiance_mhs_metop-b radiance_iasi_metop-c radiance_amsua_metop-c radiance_mhs_metop-c" #radiance_ssmis_f17
-convtypes="conventional_air_aircar_133q conventional_air_aircar_133t conventional_air_aircar_233 conventional_air_drpsnd_137q conventional_air_drpsnd_137t conventional_air_drpsnd_237 conventional_air_amdar_130t conventional_air_amdar_131t conventional_air_amdar_230 conventional_air_amdar_231 conventional_air_amdar_234 conventional_air_amdar_235 conventional_air_hdob_136q conventional_air_hdob_136t conventional_air_hdob_236 conventional_air_raob_120q conventional_air_raob_220 conventional_air_raob_120t conventional_land_synop_181ps conventional_land_synop_187ps conventional_land_synop_181q conventional_land_synop_181t conventional_land_synop_281 conventional_land_synop_287 conventional_radar_tdr_992 conventional_radar_tdr_993 conventional_radar_nexrad_999 conventional_sea_ship_180ps conventional_sea_ship_180q conventional_sea_ship_180t conventional_sea_ship_280 retrieval_amv_seviri_m8 retrieval_amv_seviri_m9 retrieval_amv_seviri_m10 retrieval_amv_seviri_m11 retrieval_amv_abi_goes-16 retrieval_amv_abi_goes-18 retrieval_amv_abi_goes-19 retrieval_hiamv_abi_goes-16 retrieval_hiamv_abi_goes-18 retrieval_hiamv_abi_goes-19 conventional_osw_ascat_290 conventional_air_raob_120ps conventional_gnssro_cosmic2 conventional_gnssro_geooptics conventional_gnssro_grace conventional_gnssro_kompsat5 conventional_gnssro_metop conventional_gnssro_paz conventional_gnssro_planetiq conventional_gnssro_sentinel6 conventional_gnssro_spire conventional_gnssro_tandemx conventional_gnssro_terrasarx conventional_tcp_112 conventional_radar_vadwnd conventional_air_saldrn_302ps conventional_air_saldrn_302q conventional_air_saldrn_302t conventional_air_saldrn_402"
+convtypes="conventional_air_aircar_133q conventional_air_aircar_133t conventional_air_aircar_233 conventional_air_drpsnd_137q conventional_air_drpsnd_137t conventional_air_drpsnd_237 conventional_air_amdar_130t conventional_air_amdar_131t conventional_air_amdar_230 conventional_air_amdar_231 conventional_air_amdar_234 conventional_air_amdar_235 conventional_air_hdob_136q conventional_air_hdob_136t conventional_air_hdob_236 conventional_air_hdob_138q conventional_air_hdob_138t conventional_air_hdob_238 conventional_air_raob_120q conventional_air_raob_220 conventional_air_raob_120t conventional_land_synop_181ps conventional_land_synop_187ps conventional_land_synop_181q conventional_land_synop_181t conventional_land_synop_281 conventional_land_synop_287 conventional_radar_tdr_992 conventional_radar_tdr_993 conventional_radar_nexrad_999 conventional_sea_ship_180ps conventional_sea_ship_180q conventional_sea_ship_180t conventional_sea_ship_280 retrieval_amv_seviri_m8 retrieval_amv_seviri_m9 retrieval_amv_seviri_m10 retrieval_amv_seviri_m11 retrieval_amv_abi_goes-16 retrieval_amv_abi_goes-18 retrieval_amv_abi_goes-19 retrieval_hiamv_abi_goes-16 retrieval_hiamv_abi_goes-18 retrieval_hiamv_abi_goes-19 conventional_osw_ascat_290 conventional_air_raob_120ps conventional_gnssro_cosmic2 conventional_gnssro_geooptics conventional_gnssro_grace conventional_gnssro_kompsat5 conventional_gnssro_metop conventional_gnssro_paz conventional_gnssro_planetiq conventional_gnssro_sentinel6 conventional_gnssro_spire conventional_gnssro_tandemx conventional_gnssro_terrasarx conventional_tcp_112 conventional_radar_vadwnd conventional_air_saldrn_302ps conventional_air_saldrn_302q conventional_air_saldrn_302t conventional_air_saldrn_402"
 convfiles="conventional_air_aircar conventional_air_drpsnd conventional_air_amdar conventional_air_hdob conventional_air_raob conventional_land_synop conventional_radar_tdr conventional_radar_nexrad conventional_sea_ship retrieval_amv_seviri_m8 retrieval_amv_seviri_m9 retrieval_amv_seviri_m10 retrieval_amv_seviri_m11 retrieval_amv_abi_goes-16 retrieval_amv_abi_goes-18 retrieval_amv_abi_goes-19 retrieval_hiamv_abi_goes-16 retrieval_hiamv_abi_goes-18 retrieval_hiamv_abi_goes-19 conventional_osw_ascat conventional_gnssro_cosmic2 conventional_gnssro_geooptics conventional_gnssro_grace conventional_gnssro_kompsat5 conventional_gnssro_metop conventional_gnssro_paz conventional_gnssro_planetiq conventional_gnssro_sentinel6 conventional_gnssro_spire conventional_gnssro_tandemx conventional_gnssro_terrasarx conventional_tcp conventional_radar_vadwnd conventional_air_saldrn"
+
+# Current workaround for parent domain DA
+if [ ${ANALYSIS_D01} = "YES" ]; then
+  convtypes=$( echo ${convtypes} | sed -E 's/[^ ]*_gnssro_[^ ]*//g; s/ +/ /g; s/^ | $//g' )
+  convfiles=$( echo ${convfiles} | sed -E 's/[^ ]*_gnssro_[^ ]*//g; s/ +/ /g; s/^ | $//g' )
+fi
+
 mkdir -p "${DATA}/obs"
 cd "${DATA}/obs" || exit 1
 IFS=' ' read -ra convtypes_array <<< "$convtypes"
@@ -535,7 +548,7 @@ if [ ${nest_grids} -ge 2 ]; then
 else
   ${NCP} ${WORKhafs}/intercom/atm_prep/grid/${CASE}/${CASE}_grid.tile7.halo3.nc .
   ${NCP} ${EXEChafs}/hafs_utils_make_solo_mosaic.x .
-  ${EXEChafs}/hafs_utils_make_solo_mosaic.x --num_tiles 1 --dir ${WORKhafs}/intercom/atm_prep/grid/${CASE} --mosaic ${CASE}_mosaic_bkg --tile_file ${CASE}_grid.tile7.halo3.nc 
+  ${EXEChafs}/hafs_utils_make_solo_mosaic.x --num_tiles 1 --dir ${WORKhafs}/intercom/atm_prep/grid/${CASE} --mosaic ${CASE}_mosaic_bkg --tile_file ${CASE}_grid.tile7.halo3.nc
 fi
 if [ -d ${WORKhafs}/intercom/atm_prep_ens/grid_ens ]; then
   ${NCP} ${WORKhafs}/intercom/atm_prep_ens/grid_ens/${CASE}/${CASE}_grid.tile7.halo3.nc ${CASE}_grid_ens.tile7.halo3.nc
@@ -714,9 +727,9 @@ done
 ${NLN} ${USHhafs}/offline_update_delp.py .
 python offline_update_delp.py --sfc_inc Inc6.sfc_data.nc --core_inc Inc6.fv_core.res.nc --akbk bkg/${FV3_AKBK_FILE} --rst_file ${PDY}.${cyc}0000.fv_core.res.nc
 
-#Store the output to intercom
+# Store the output to intercom
 ${NCP} ${DATA}/${PDY}.${cyc}0000.fv_tracer.res.nc ${RESTARTanl}/${FV3_TRCR_FILE}
-${NCP} ${DATA}/${PDY}.${cyc}0000.sfc_data.nc ${RESTARTanl}/${FV3_SFCD_FILE}
+${NCP} ${DATA}/${PDY}.${cyc}0000.sfc_data.nc ${RESTARTanl}/analysis_${FV3_SFCD_FILE}
 ${NCP} ${DATA}/${PDY}.${cyc}0000.fv_srf_wnd.res.nc ${RESTARTanl}/${FV3_SFCW_FILE}
 ${NCP} ${DATA}/${PDY}.${cyc}0000.coupler.res ${RESTARTanl}/${FV3_CPLR_FILE}
 ${NCP} ${RESTARTinp}/oro_data${nesttilestr}.nc ${RESTARTanl}/
@@ -724,99 +737,33 @@ ${NCP} ${RESTARTinp}/atmos_static${nesttilestr}.nc ${RESTARTanl}/
 ${NCP} ${RESTARTinp}/grid_spec${nesttilestr}.nc ${RESTARTanl}/
 ${NCP} ${RESTARTinp}/${FV3_AKBK_FILE} ${RESTARTanl}/
 
-# pass over phy_data as well
-if [ -e ${RESTARTinp}/${PDY}.${cyc}0000.phy_data${nesttilestr}.nc ]; then
-  ${NCP} ${RESTARTinp}/${PDY}.${cyc}0000.phy_data${nesttilestr}.nc ${RESTARTanl}/${PDY}.${cyc}0000.phy_data${nesttilestr}.nc
-fi
-
-#add missing sfc_data variables from the background file
-fileA="${RESTARTinp}/${FV3_SFCD_FILE}"   # bkg/source
-fileB="${RESTARTanl}/${FV3_SFCD_FILE}"   # ana/target
-
-get_vars() {
-  ncdump -h "$1" |
-    sed -n '/variables:/,/^$/p' |
-    grep "(" |
-    awk '{print $2}' |
-    awk -F'(' '{print $1}' |
-    sort -u
-}
-
-get_zvars() {
-  ncdump -h "$1" |
-    sed -n '/variables:/,/^$/p' |
-    awk '$2 ~ /^zaxis_[0-9]+\(/ {v=$2; sub(/\(.*/, "", v); print v}' |
-    sort -u
-}
-
-dim_len() {
-  ncdump -h "$1" |
-    sed -n '/dimensions:/,/variables:/p' |
-    awk -v d="$2" '$1 == d && $2 == "=" {gsub(";", "", $3); print $3}'
-}
-
-# ----------------------------------------------------------------------
-# Fix zaxis naming before appending variables.
-# In bkg: zaxis_1=2, zaxis_2=4
-# In ana: zaxis_1=4, so rename ana zaxis_1 -> zaxis_2
-# ----------------------------------------------------------------------
-b_z1=$(dim_len "$fileB" zaxis_1)
-a_z1=$(dim_len "$fileA" zaxis_1)
-a_z2=$(dim_len "$fileA" zaxis_2)
-
-if [ -n "$b_z1" ] && [ "$b_z1" != "$a_z1" ] && [ "$b_z1" = "$a_z2" ]; then
-  echo "Renaming fileB zaxis_1 -> zaxis_2"
-  ncrename -O -d zaxis_1,zaxis_2 -v .zaxis_1,zaxis_2 "$fileB"
-fi
-
-# ----------------------------------------------------------------------
-# Append only missing zaxis coordinate variables from fileA.
-# Do not overwrite existing coordinate variables with different type.
-# ----------------------------------------------------------------------
-tmpA=$(mktemp)
-tmpB=$(mktemp)
-get_zvars "$fileA" > "$tmpA"
-get_vars  "$fileB" > "$tmpB"
-missing_zvars=$(comm -23 "$tmpA" "$tmpB")
-rm -f "$tmpA" "$tmpB"
-if [ -n "$missing_zvars" ]; then
-  zvar_list=$(echo "$missing_zvars" | tr '\n' ',' | sed 's/,$//')
-  echo "Attaching missing zaxis coordinate variables: $zvar_list"
-  ncks -A -v "$zvar_list" "$fileA" "$fileB"
-fi
-# ----------------------------------------------------------------------
-# Append missing non-coordinate variables.
-# Use -C to avoid overwriting Time/xaxis/yaxis/zaxis coordinate values.
-# ----------------------------------------------------------------------
-tmpA=$(mktemp)
-tmpB=$(mktemp)
-get_vars "$fileA" > "$tmpA"
-get_vars "$fileB" > "$tmpB"
-missing_vars=$(comm -23 "$tmpA" "$tmpB")
-rm -f "$tmpA" "$tmpB"
-if [ -z "$missing_vars" ]; then
-  echo "No missing variables found. File B is already up to date."
-else
-  var_list=$(echo "$missing_vars" | tr '\n' ',' | sed 's/,$//')
-  echo "Attaching variables: $var_list"
-  ncks -A -C -v "$var_list" "$fileA" "$fileB"
-fi
-if [[ ! -z "$neststr" ]] ; then
- if [ -e ${RESTARTinp}/${PDY}.${cyc}0000.fv_BC_ne.res${neststr}.nc ]; then
-   ${NCP} ${RESTARTinp}/${PDY}.${cyc}0000.fv_BC_ne.res${neststr}.nc ${RESTARTanl}/${PDY}.${cyc}0000.fv_BC_ne.res${neststr}.nc
-   ${NCP} ${RESTARTinp}/${PDY}.${cyc}0000.fv_BC_sw.res${neststr}.nc ${RESTARTanl}/${PDY}.${cyc}0000.fv_BC_sw.res${neststr}.nc
- fi
-fi
-
-## Update u/v based on ua/va since JEDI analysis is on ua/va, but FV3 initializes based on u/v
+# Update u/v based on ua/va since JEDI analysis is on ua/va, but FV3 initializes based on u/v
 IN_FILE=${DATA}/${PDY}.${cyc}0000.fv_core.res.nc
 DATOOL=${DATOOL:-${EXEChafs}/hafs_tools_datool.x}
 ${APRUNS} ${DATOOL} ua_update_u \
    --in_grid=${RESTARTanl}/grid_spec${nesttilestr}.nc \
    --in_file=${IN_FILE} \
    --out_file=${RESTARTanl}/${FV3_CORE_FILE}
+export err=$?; err_chk
 
-ncks -A -C -v sgs_tke ${DATA}/bkg/${FV3_TRCR_FILE} ${RESTARTanl}/${FV3_TRCR_FILE} #add sgs_tke from the background file
+# Add sgs_tke from the background file
+ncks -A -C -v sgs_tke ${DATA}/bkg/${FV3_TRCR_FILE} ${RESTARTanl}/${FV3_TRCR_FILE}
+
+# Keep using the orginal background sfc_data file since no actual/effective surface/land DA yet
+${NCP} ${RESTARTinp}/${FV3_SFCD_FILE} ${RESTARTanl}/${FV3_SFCD_FILE}
+
+# Pass over phy_data as well
+if [ -e ${RESTARTinp}/${PDY}.${cyc}0000.phy_data${nesttilestr}.nc ]; then
+  ${NCP} ${RESTARTinp}/${PDY}.${cyc}0000.phy_data${nesttilestr}.nc ${RESTARTanl}/${PDY}.${cyc}0000.phy_data${nesttilestr}.nc
+fi
+
+# Pass over the following restart files if needed/desired (currently not necessary though)
+if [[ ! -z "$neststr" ]] ; then
+ if [ -e ${RESTARTinp}/${PDY}.${cyc}0000.fv_BC_ne.res${neststr}.nc ]; then
+   ${NCP} ${RESTARTinp}/${PDY}.${cyc}0000.fv_BC_ne.res${neststr}.nc ${RESTARTanl}/${PDY}.${cyc}0000.fv_BC_ne.res${neststr}.nc
+   ${NCP} ${RESTARTinp}/${PDY}.${cyc}0000.fv_BC_sw.res${neststr}.nc ${RESTARTanl}/${PDY}.${cyc}0000.fv_BC_sw.res${neststr}.nc
+ fi
+fi
 
 # Pass over the grid_mspec files for moving nest
 if [[ "${is_moving_nest:-".false."}" = *".true."* ]] || [[ "${is_moving_nest:-".false."}" = *".T."* ]] ; then

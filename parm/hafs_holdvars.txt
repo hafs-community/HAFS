@@ -95,6 +95,8 @@ export vi_adjust_size={vi_adjust_size}
 export vi_cloud={vi_cloud}
 export vi_slp_adjust={vi_slp_adjust}
 export vi_pert_smth={vi_pert_smth}
+export vi_domain_size={vi_domain_size}
+export vi_multi_storm={vi_multi_storm}
 
 export atm_merge_method={atm_merge_method}
 export atm_merge_ens_method={atm_merge_ens_method}
@@ -103,6 +105,7 @@ export fwd_wave_number={fwd_wave_number}
 export fwd_vmax_threshold={fwd_vmax_threshold}
 
 export warm_start_opt={warm_start_opt}
+export warm_start_sfc={warm_start_sfc}
 
 export DATMdir={DATMdir}
 export DOCNdir={DOCNdir}
@@ -128,6 +131,8 @@ export PARMmom6={PARMmom6}
 export NHRS={NHRS}
 export NBDYHRS={NBDYHRS}
 export NOUTHRS={NOUTHRS}
+export NOUTHRS_OCN={NOUTHRS_OCN}
+export NOUTHRS_WAV={NOUTHRS_WAV}
 export GFSVER={GFSVER}
 export ictype={ictype}
 export bctype={bctype}

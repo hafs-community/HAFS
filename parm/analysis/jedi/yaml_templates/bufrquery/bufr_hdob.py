@@ -166,6 +166,33 @@ def get_description(yaml_path, update=False):
                                  units='',
                                  longName='Quality indicator for SFMR wind speed')
 
+
+        description.add_variable(name='ObsError/windEastward',
+                                 source='variables/windEastward',
+                                 units='m s-1',
+                                 longName='Eastward Wind Component Error')
+
+        description.add_variable(name='ObsError/windNorthward',
+                                 source='variables/windNorthward',
+                                 units='m s-1',
+                                 longName='Northward Wind Component Error')
+
+        description.add_variable(name='ObsError/specificHumidity',
+                                 source='variables/specificHumidity',
+                                 units='kg kg-1',
+                                 longName='Specific Humidity Error')
+
+        description.add_variable(name='ObsError/virtualTemperature',
+                                 source='variables/virtualTemperature',
+                                 units='K',
+                                 longName='virtual Temperature Error')
+
+        description.add_variable(name='ObsError/airTemperature',
+                                 source='variables/virtualTemperature',
+                                 units='K',
+                                 longName='virtual Temperature Error')
+
+
     return description
 
 
@@ -395,10 +422,12 @@ def _make_obs(comm, input_path, mapping_path, cycle_time):
     container.add('variables/windSpeedAt10MQM', wspd_qm, paths)
 
     # Add new Obs Type:
-    obstype = np.full(uob.shape[0], np.int32(236))
+    is_uas = (sID == "KUAS")
+    obstype = np.where(is_uas, 238, 236).astype(np.int32)
     container.add('variables/obstype_uwind', obstype, paths)
     container.add('variables/obstype_vwind', obstype, paths)
-    obstype = np.full(tob.shape[0], np.int32(136))
+
+    obstype = np.where(is_uas, 138, 136).astype(np.int32)
     container.add('variables/obstype_t', obstype, paths)
     container.add('variables/obstype_q', obstype, paths)
     obstype = np.full(uob.shape[0], np.int32(213))
