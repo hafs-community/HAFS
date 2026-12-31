@@ -327,9 +327,8 @@ class WW3Init(hafs.hafstask.HAFSTask):
                                 deliver_file(self.icstr('{interp_wgt}'),'./WHTGRIDINT.nc',keep=True,logger=logger)
                             make_symlink(self.getexe('ww3_restart_interp'),'./ww3_restart_interp.py',force=True,logger=logger)
                             # Run ww3_restart_interp.py
-                            cmdstr='./ww3_restart_interp.py --restart_file gfs.restart.ww3.nc --src_scrip ww3_scrip_src.nc --dst_scrip ww3_scrip_dst.nc --mask_file ww3_grid.msk --output_file hafs.restart.ww3.nc > ./ww3_restart_interp.log 2>&1'
-                            logger.info('Run command: '+cmdstr)
-                            os.system(cmdstr)
+                            cmdstr=mpirun(mpi('./ww3_restart_interp.py'))
+                            checkrun(cmdstr,logger=logger)
                             # Convert into NetCDF-5 format (--cdf5)
                             checkrun(bigexe(self.ncks_path)['--no_abc','-O','-5','./hafs.restart.ww3.nc','./restart.ww3.nc'],logger=logger)
                             deliver_file('./restart.ww3.nc','../restart.ww3',keep=False,logger=logger)

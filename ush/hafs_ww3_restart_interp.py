@@ -37,11 +37,11 @@ import time
 # === Parse arguments ===#
 ##########################
 parser = argparse.ArgumentParser()
-parser.add_argument("--restart_file", required=True)
-parser.add_argument("--src_scrip", required=True)
-parser.add_argument("--dst_scrip", required=True)
-parser.add_argument("--mask_file", required=True)
-parser.add_argument("--output_file", required=True)
+parser.add_argument("--restart_file", default="gfs.restart.ww3.nc")
+parser.add_argument("--src_scrip", default="ww3_scrip_src.nc")
+parser.add_argument("--dst_scrip", default="ww3_scrip_dst.nc")
+parser.add_argument("--mask_file", default="ww3_grid.msk")
+parser.add_argument("--output_file", default="hafs.restart.ww3.nc")
 args = parser.parse_args()
 
 start_time = time.time()
